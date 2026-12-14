@@ -1,13 +1,13 @@
 /**
  * prestationController.js
- * CRUD des cards de prestation affichées sur la page publique /prestations.
- * Lecture publique filtrée à is_published=1 pour les non-admins,
- * tout visible pour les admins via optionalAuth.
+ * CRUD for the prestation cards shown on the public /prestations page.
+ * Public reads filtered to is_published=1 for non-admins; admins see
+ * everything through optionalAuth.
  */
 import { PrestationModel } from '../models/Prestation.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 export const PrestationController = {

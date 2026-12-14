@@ -1,10 +1,10 @@
 import mysql from 'mysql2/promise';
 import 'dotenv/config';
 
-// Supporte deux modes de config :
-//   1. DATABASE_URL="mysql://user:pass@host:port/db"  (variable unique)
-//   2. DB_HOST + DB_PORT + DB_NAME + DB_USER + DB_PASSWORD (variables séparées)
-//      → utile quand cPanel encode mal les caractères spéciaux dans l'URL
+// Two configuration modes are supported:
+//   1. DATABASE_URL="mysql://user:pass@host:port/db"  (single variable)
+//   2. DB_HOST + DB_PORT + DB_NAME + DB_USER + DB_PASSWORD (separate variables)
+//      → useful when special characters in the password do not survive URL encoding
 const poolConfig = process.env.DATABASE_URL
   ? {
       uri: process.env.DATABASE_URL,
@@ -25,7 +25,7 @@ const pool = mysql.createPool({
   timezone: 'Z',
 });
 
-/** Exécute une requête paramétrée (utiliser ? comme placeholders) */
+/** Runs a parameterised query (use ? as placeholders) */
 export async function query(text, params = []) {
   const start = Date.now();
   const [rows] = await pool.query(text, params);
@@ -35,7 +35,7 @@ export async function query(text, params = []) {
   return { rows: Array.isArray(rows) ? rows : [rows] };
 }
 
-/** Fournit un client pour les transactions */
+/** Provides a client for transactions */
 export async function getClient() {
   const conn = await pool.getConnection();
   return {

@@ -1,10 +1,10 @@
 import { SettingModel } from '../models/Setting.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
-// Réglages secrets : on journalise leur MODIFICATION mais jamais leur valeur.
+// Secret settings: their CHANGE is logged, never their value.
 const SECRET_KEYS = ['openai_key', 'deepl_key'];
 
 export const SettingController = {
@@ -12,7 +12,7 @@ export const SettingController = {
   async getAll(req, res) {
     try {
       const settings = await SettingModel.getAll();
-      // Masquer les clés API complètes (ne renvoyer que des flags présence)
+      // Mask full API keys (only presence flags are returned)
       const safe = { ...settings };
       if (safe.openai_key) safe.openai_key_set = true;
       if (safe.deepl_key)  safe.deepl_key_set  = true;
@@ -24,7 +24,7 @@ export const SettingController = {
     }
   },
 
-  /** GET /api/settings/openai-key — Admin only, retourne la clé complète */
+  /** GET /api/settings/openai-key — admin only, returns the full key */
   async getOpenAIKey(req, res) {
     try {
       const key = await SettingModel.get('openai_key');
@@ -34,7 +34,7 @@ export const SettingController = {
     }
   },
 
-  /** GET /api/settings/deepl-key — Admin only, retourne la clé complète */
+  /** GET /api/settings/deepl-key — admin only, returns the full key */
   async getDeepLKey(req, res) {
     try {
       const key = await SettingModel.get('deepl_key');
@@ -55,9 +55,9 @@ export const SettingController = {
         'deepl_key',
         'site_primary_partner_ids',
         'site_partner_ids',
-        // Politique de re-validation quand un sous-site modifie un cartel déjà
-        // approuvé sur le principal : 'off' (legacy) | 'strict' (retrait + re-file).
-        // 'soft' (reste en ligne + flag) prévu mais pas encore livré.
+        // Review policy when a subsite edits a cartel already approved on the
+        // main site: 'off' (legacy) | 'strict' (removal + re-queue).
+        // 'soft' (stays online + flag) is planned but not shipped yet.
         'subsite_edit_revalidation',
       ];
       const pairs = {};
@@ -69,8 +69,8 @@ export const SettingController = {
       }
       await SettingModel.setMany(pairs);
 
-      // Journalisation : on liste les clés modifiées, en masquant la valeur des
-      // réglages secrets (clés API) — seul le fait qu'elles ont changé est tracé.
+      // Logging: list the changed keys, masking the value of secret settings
+      // (API keys) — only the fact that they changed is recorded.
       const changedKeys = Object.keys(pairs);
       const safeChanged = {};
       for (const k of changedKeys) safeChanged[k] = SECRET_KEYS.includes(k) ? '(modifiée)' : pairs[k];

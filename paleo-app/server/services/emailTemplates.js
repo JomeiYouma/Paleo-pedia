@@ -1,31 +1,30 @@
 /**
  * emailTemplates.js
- * Mails « métier » pour les quelques types d'événements qu'une équipe lit
- * vraiment : formulaires publics et soumissions de visiteurs. Les autres types
- * gardent le format générique du dispatcher — pratique pour un audit, mais
- * illisible dans une boîte de réception.
+ * Business emails for the few event types a team actually reads: public
+ * forms and visitor submissions. The other types keep the dispatcher's
+ * generic format — fine for auditing, but unreadable in an inbox.
  *
- * Un template reçoit le contexte de l'événement et retourne :
- *   category : mot injecté dans le préfixe du sujet → « [Paléo · Contact] »
- *   subject  : la partie du sujet APRÈS le préfixe
- *   text     : le corps du mail
- *   replyTo  : optionnel — { name, address } : « Répondre » écrit au visiteur
+ * A template receives the event context and returns:
+ *   category : word injected into the subject prefix → "[Paléo · Contact]"
+ *   subject  : the part of the subject AFTER the prefix
+ *   text     : the email body
+ *   replyTo  : optional — { name, address }: "Reply" writes to the visitor
  *
- * Ajouter un type = ajouter une entrée ici, rien d'autre à câbler.
+ * Adding a type = adding an entry here, nothing else to wire.
  */
 
 const SIGNATURE = '— Notification automatique Paléo-Énergétique';
 
 /**
- * Lien profond vers l'app, seulement si PUBLIC_BASE_URL est renseigné.
- * Sans lien on nomme la page en toutes lettres : mieux qu'une URL fausse.
+ * Deep link into the app, only when PUBLIC_BASE_URL is set.
+ * Without a link the page is named in plain words: better than a wrong URL.
  */
 function appLink(path) {
   const base = String(process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
   return base ? base + path : null;
 }
 
-/** Assemble les lignes en corps de mail. `null` = ligne omise, '' = ligne vide. */
+/** Joins the lines into an email body. `null` = line skipped, '' = blank line. */
 const body = (lines) => lines.filter((l) => l !== null && l !== undefined).join('\n');
 
 const templates = {
@@ -71,8 +70,8 @@ const templates = {
     };
   },
 
-  // Soumission « classique » : visiteur non connecté, sur le site principal.
-  // À ne pas confondre avec cartel.subsite_submitted (sous-site → principal).
+  // "Classic" submission: visitor not logged in, on the main site.
+  // Not to be confused with cartel.subsite_submitted (subsite → main).
   'cartel.submission_pending': ({ summary, targetId }) => {
     const titre = summary || '(sans titre)';
     const lien = appLink('/app/manage/pending');
@@ -96,9 +95,9 @@ const templates = {
 };
 
 /**
- * Rend le mail d'un événement, ou null si aucun template n'existe pour ce type
- * (l'appelant retombe alors sur le format générique).
- * Un template qui jette ne doit jamais faire perdre la notification.
+ * Renders an event's email, or null when no template exists for this type
+ * (the caller then falls back to the generic format).
+ * A template that throws must never lose the notification.
  */
 export function renderEventEmail(ctx = {}) {
   const build = templates[ctx.type];
@@ -106,10 +105,10 @@ export function renderEventEmail(ctx = {}) {
   try {
     return build(ctx);
   } catch (err) {
-    console.error(`[emailTemplates] rendu échoué (${ctx.type}) :`, err.message);
+    console.error(`[emailTemplates] render failed (${ctx.type}):`, err.message);
     return null;
   }
 }
 
-/** Types disposant d'un mail dédié — exporté pour la doc et les tests. */
+/** Types that have a dedicated email — exported for docs and tests. */
 export const TEMPLATED_TYPES = Object.keys(templates);

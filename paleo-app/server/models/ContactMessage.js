@@ -1,8 +1,7 @@
 /**
- * ContactMessage.js — Modèle MySQL pour les messages soumis depuis
- * le formulaire public /contact. En lecture seule côté app (pas
- * d'édition possible), consultables via l'admin du journal d'events
- * ou un futur écran admin.
+ * ContactMessage.js — MySQL model for the messages sent from the public
+ * /contact form. Read-only in the app (no editing), viewable through the
+ * event log admin or a future admin screen.
  */
 import pool from '../lib/db.js';
 

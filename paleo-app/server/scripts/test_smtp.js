@@ -1,6 +1,6 @@
-/** Vérifie la config SMTP (MAIL_* du .env) et envoie un email de test.
- *  Usage : node server/scripts/test_smtp.js destinataire@exemple.org
- *  Passe par le vrai mailer.js : ce qui marche ici marchera dans l'app. */
+/** Checks the SMTP configuration (MAIL_* in .env) and sends a test email.
+ *  Usage: node server/scripts/test_smtp.js recipient@example.org
+ *  Goes through the real mailer.js: what works here will work in the app. */
 import 'dotenv/config';
 import nodemailer from 'nodemailer';
 import { sendMail } from '../services/mailer.js';
@@ -17,31 +17,31 @@ const pass = process.env.MAIL_SMTP_PASS;
 const port = parseInt(process.env.MAIL_SMTP_PORT || '587', 10);
 const secure = String(process.env.MAIL_SMTP_SECURE || (port === 465)).toLowerCase() === 'true';
 
-console.log('— Config lue dans le .env —');
-console.log('  MAIL_SMTP_HOST :', host || '(vide)');
+console.log('— Configuration read from .env —');
+console.log('  MAIL_SMTP_HOST :', host || '(empty)');
 console.log('  MAIL_SMTP_PORT :', port, secure ? '(SSL/TLS)' : '(STARTTLS)');
-console.log('  MAIL_SMTP_USER :', user || '(vide)');
-console.log('  MAIL_SMTP_PASS :', pass ? `(${pass.length} caractères)` : '(vide)');
-console.log('  MAIL_FROM      :', process.env.MAIL_FROM || `(vide → fallback sur ${user || 'MAIL_SMTP_USER'})`);
+console.log('  MAIL_SMTP_USER :', user || '(empty)');
+console.log('  MAIL_SMTP_PASS :', pass ? `(${pass.length} characters)` : '(empty)');
+console.log('  MAIL_FROM      :', process.env.MAIL_FROM || `(empty → falls back to ${user || 'MAIL_SMTP_USER'})`);
 
 if (!host || !user || !pass) {
-  console.error('\n✗ Config incomplète : sendMail() serait un no-op silencieux dans l\'app.');
+  console.error('\n✗ Incomplete config: sendMail() would be a silent no-op in the app.');
   process.exit(1);
 }
 
-// 1) Connexion + authentification, sans rien envoyer.
+// 1) Connection + authentication, without sending anything.
 try {
   await nodemailer.createTransport({ host, port, secure, auth: { user, pass } }).verify();
-  console.log('\n✓ Connexion et authentification OK');
+  console.log('\n✓ Connection and authentication OK');
 } catch (err) {
-  console.error('\n✗ Échec de la connexion :', err.message);
-  console.error('  · "Invalid login"      → mauvais identifiant ou mot de passe');
-  console.error('  · "ECONNREFUSED"       → mauvais host/port, ou port bloqué en sortie');
-  console.error('  · "self signed cert"   → mettre MAIL_SMTP_SECURE=true avec le port 465');
+  console.error('\n✗ Connection failed:', err.message);
+  console.error('  · "Invalid login"      → wrong username or password');
+  console.error('  · "ECONNREFUSED"       → wrong host/port, or outgoing port blocked');
+  console.error('  · "self signed cert"   → set MAIL_SMTP_SECURE=true with port 465');
   process.exit(1);
 }
 
-// 2) Envoi réel via le mailer de l'app.
+// 2) Real send through the app's mailer.
 const result = await sendMail({
   to,
   subject: '[Paléo] Test SMTP',
@@ -49,14 +49,14 @@ const result = await sendMail({
 });
 
 if (result.sent) {
-  console.log('✓ Email accepté par le serveur, messageId :', result.messageId);
-  console.log(`\nVérifie la boîte ${to} (pense à regarder les indésirables).`);
+  console.log('✓ Email accepted by the server, messageId:', result.messageId);
+  console.log(`\nCheck the ${to} inbox (and the spam folder).`);
 } else if (result.error) {
-  console.error('✗ Envoi refusé :', result.error);
-  console.error('  Un refus après une auth réussie vient souvent d\'un MAIL_FROM');
-  console.error('  qui ne correspond pas à la boîte authentifiée.');
+  console.error('✗ Send refused:', result.error);
+  console.error('  A refusal after a successful auth often comes from a MAIL_FROM');
+  console.error('  that does not match the authenticated mailbox.');
   process.exit(1);
 } else {
-  console.error('✗ Envoi ignoré (skipped) — destinataire vide ?');
+  console.error('✗ Send skipped — empty recipient?');
   process.exit(1);
 }

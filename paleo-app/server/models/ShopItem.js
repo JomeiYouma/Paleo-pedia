@@ -1,12 +1,12 @@
 /**
- * ShopItem.js — Modèle MySQL pour les articles de la boutique
- * (livres, jeux, autres) affichés sur la page publique /boutique.
- * Pas de panier ni paiement côté site : chaque article renvoie vers un
- * ou plusieurs liens de paiement Stripe.
+ * ShopItem.js — MySQL model for the shop items
+ * (books, games, other) shown on the public /boutique page.
+ * No cart or payment on the site: each item links to one or more Stripe
+ * payment links.
  *
- * Un article propose plusieurs VARIANTES (ex. Papier / E-book), et chaque
- * variante plusieurs OPTIONS DE PAIEMENT (ex. modes d'envoi), avec un lien
- * Stripe par option :
+ * An item offers several VARIANTS (e.g. Paperback / E-book), and each
+ * variant several PAYMENT OPTIONS (e.g. shipping methods), with one Stripe
+ * link per option:
  *   versions: [
  *     { label:'Papier', label_en:'Paperback', options: [
  *         { label:'Point Relais', price:'4,15 €', url:'https://buy.stripe.com/…' },
@@ -14,11 +14,11 @@
  *     ] },
  *     { label:'E-book', options: [ { label:'', price:'9,99 €', url:'…' } ] },
  *   ]
- * Stocké en JSON dans la colonne `versions` (LONGTEXT). Rétro-compat : une
- * variante « plate » (avec `url` mais sans `options`) est repliée en une
- * option unique. Les colonnes `external_url` / `price_text` sont conservées
- * comme repli (articles pas migrés) et tenues à jour en miroir de la 1re
- * option de la 1re variante.
+ * Stored as JSON in the `versions` column (LONGTEXT). Backward compatibility:
+ * a "flat" variant (with `url` but no `options`) is folded into a single
+ * option. The `external_url` / `price_text` columns are kept as a fallback
+ * (items not migrated) and mirrored from the first option of the first
+ * variant.
  */
 import pool from '../lib/db.js';
 
@@ -48,8 +48,8 @@ function normalizeCategory(value) {
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
-// Nettoie un tableau d'options de paiement → [{label,label_en,price,url}].
-// Toute option sans lien (url) est écartée.
+// Cleans an array of payment options → [{label,label_en,price,url}].
+// Any option without a link (url) is dropped.
 function normalizeOptions(input) {
   if (!Array.isArray(input)) return [];
   return input
@@ -62,11 +62,11 @@ function normalizeOptions(input) {
     .filter((o) => o.url);
 }
 
-// Nettoie un tableau de variantes → [{label,label_en,price,url,options[]}].
-// - `options` est normalisé ; une variante « plate » (url sans options) est
-//   repliée en une option unique (rétro-compat de l'ancien format).
-// - `url`/`price` de la variante = miroir de sa 1re option (repli legacy).
-// - Toute variante sans option valide est écartée.
+// Cleans an array of variants → [{label,label_en,price,url,options[]}].
+// - `options` is normalised; a "flat" variant (url without options) is
+//   folded into a single option (backward compatibility with the old format).
+// - The variant's `url`/`price` = mirror of its first option (legacy fallback).
+// - Any variant without a valid option is dropped.
 function normalizeVersions(input) {
   if (!Array.isArray(input)) return [];
   return input
@@ -87,13 +87,13 @@ function normalizeVersions(input) {
     .filter((v) => v.options.length);
 }
 
-// Première option de la 1re variante — sert de miroir legacy (external_url/price_text).
+// First option of the first variant — used as the legacy mirror (external_url/price_text).
 function firstOptionOf(versions) {
   return versions[0]?.options?.[0] || null;
 }
 
-// Enrichit une ligne DB avec un tableau `versions` normalisé :
-//   colonne `versions` si présente, sinon repli sur external_url/price_text.
+// Enriches a database row with a normalised `versions` array:
+//   the `versions` column when present, otherwise falls back to external_url/price_text.
 function withVersions(row) {
   if (!row) return row;
   let versions = [];
@@ -137,9 +137,9 @@ export const ShopItemModel = {
       err.status = 400;
       throw err;
     }
-    // Versions = source de vérité ; on tient external_url/price_text en miroir
-    // de la 1re OPTION de la 1re variante (repli + compat lecteurs legacy). On ne
-    // traite que les vrais tableaux : versions absent/undefined → on garde
+    // Versions = source of truth; external_url/price_text mirror the first
+    // OPTION of the first variant (fallback + compatibility for legacy readers).
+    // Only real arrays are handled: versions absent/undefined → keep
     // external_url/price_text.
     const versions = Array.isArray(data.versions) ? normalizeVersions(data.versions) : [];
     const firstOpt = firstOptionOf(versions);
@@ -186,7 +186,7 @@ export const ShopItemModel = {
     const sets = [];
     const vals = [];
     for (const k of ALLOWED_FIELDS) {
-      if (k === 'versions') continue; // géré séparément (sérialisation + miroir)
+      if (k === 'versions') continue; // handled separately (serialisation + mirror)
       if (k in data) {
         let v = data[k];
         if (k === 'category')      v = normalizeCategory(v);
@@ -200,7 +200,7 @@ export const ShopItemModel = {
       const versions = normalizeVersions(data.versions);
       const firstOpt = firstOptionOf(versions);
       sets.push('`versions` = ?');      vals.push(versions.length ? JSON.stringify(versions) : null);
-      // On resynchronise le repli legacy sur la 1re option de la 1re variante.
+      // Resync the legacy fallback with the first option of the first variant.
       sets.push('`external_url` = ?');  vals.push(firstOpt ? firstOpt.url : null);
       sets.push('`price_text` = ?');    vals.push(firstOpt ? (firstOpt.price || null) : null);
     }

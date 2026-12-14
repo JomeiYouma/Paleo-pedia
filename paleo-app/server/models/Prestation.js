@@ -1,6 +1,6 @@
 /**
- * Prestation.js — Modèle MySQL pour les cards de prestation affichées
- * sur la page publique /prestations.
+ * Prestation.js — MySQL model for the prestation cards shown on the
+ * public /prestations page.
  */
 import pool from '../lib/db.js';
 
@@ -26,7 +26,7 @@ const ALLOWED_FIELDS = [
 export const PrestationModel = {
 
   /**
-   * Liste les prestations triées par display_order puis created_at.
+   * Lists the prestations sorted by display_order then created_at.
    * @param {object} [opts]
    * @param {boolean} [opts.publishedOnly=false]
    */

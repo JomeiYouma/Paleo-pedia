@@ -1,7 +1,7 @@
 /**
  * uploadController.js
- * Gestion des uploads d'images via multer.
- * Les fichiers sont stockés dans public/images/ et servis par Express.
+ * Image uploads through multer.
+ * Files are stored in UPLOADS_DIR (default: public/images/) and served by Express under /api/images.
  */
 
 import multer from 'multer';
@@ -11,12 +11,12 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// En production, pointer vers un dossier hors du code (ex: ~/paleo-uploads) via UPLOADS_DIR dans .env
+// In production, point UPLOADS_DIR in .env to a folder outside the code (e.g. /srv/customer/paleo-uploads)
 export const UPLOADS_DIR = process.env.UPLOADS_DIR
   || path.join(__dirname, '..', '..', 'public', 'images');
 export const LEGACY_UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
 
-// Créer le dossier d'images s'il n'existe pas
+// Create the image folder if it does not exist
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
@@ -43,12 +43,12 @@ export const upload = multer({
 });
 
 export const UploadController = {
-  /** POST /api/upload — Reçoit une image, retourne son URL publique */
+  /** POST /api/upload — receives an image, returns its public URL */
   uploadImage(req, res) {
     if (!req.file) {
       return res.status(400).json({ error: 'Aucun fichier reçu.' });
     }
-    // URL publique : /api/images/<filename>
+    // Public URL: /api/images/<filename>
     const url = `/api/images/${req.file.filename}`;
     res.status(201).json({ url, filename: req.file.filename });
   },

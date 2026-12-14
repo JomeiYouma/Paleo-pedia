@@ -1,5 +1,5 @@
-/** Smoke test : vérifie que les tables event_logs / event_email_config existent
- *  et que le seed de event_email_config a bien été chargé. */
+/** Smoke test: checks that the event_logs / event_email_config tables exist
+ *  and that the event_email_config seed has been loaded. */
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
 
@@ -19,10 +19,10 @@ const [tables] = await conn.query("SHOW TABLES LIKE 'event_%'");
 console.log('Tables event_*:', tables.map(t => Object.values(t)[0]));
 
 const [cfg] = await conn.query('SELECT type, enabled FROM event_email_config ORDER BY type');
-console.log(`event_email_config: ${cfg.length} types seedés`);
+console.log(`event_email_config: ${cfg.length} seeded types`);
 cfg.slice(0, 5).forEach(r => console.log('  ·', r.type, '→ enabled =', r.enabled));
 
 const [logs] = await conn.query('SELECT COUNT(*) AS n FROM event_logs');
-console.log(`event_logs: ${logs[0].n} entrées`);
+console.log(`event_logs: ${logs[0].n} entries`);
 
 await conn.end();

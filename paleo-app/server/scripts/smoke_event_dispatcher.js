@@ -1,8 +1,8 @@
 /**
- * Smoke test du dispatcher d'événements :
- *   1. dispatch un event factice (sans email configuré, donc no-op email)
- *   2. relit la table event_logs et affiche la dernière ligne
- *   3. supprime la ligne de test pour ne pas polluer
+ * Event dispatcher smoke test:
+ *   1. dispatches a fake event (no email configured, so the email is a no-op)
+ *   2. reads the event_logs table back and prints the last row
+ *   3. deletes the test row so nothing is left behind
  */
 import 'dotenv/config';
 import { dispatchEvent } from '../services/eventDispatcher.js';
@@ -22,12 +22,12 @@ await dispatchEvent({
 });
 
 const { items, total } = await EventLogModel.list({ q: 'Smoke test', limit: 5 });
-console.log('Recherche q=Smoke test :', total, 'résultat(s)');
+console.log('Search q=Smoke test:', total, 'result(s)');
 items.forEach(it => console.log('  ·', it.created_at, '|', it.type, '|', it.summary, '| payload =', JSON.stringify(it.payload)));
 
 // Cleanup
 await query('DELETE FROM event_logs WHERE summary LIKE ?', ['%Smoke test%']);
 const after = (await query('SELECT COUNT(*) AS n FROM event_logs')).rows[0].n;
-console.log('Lignes event_logs après cleanup :', after, '(devrait être identique à avant)');
+console.log('event_logs rows after cleanup:', after, '(should equal the count before)');
 
 process.exit(0);

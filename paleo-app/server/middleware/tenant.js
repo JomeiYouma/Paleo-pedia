@@ -2,15 +2,15 @@ import { SubsiteModel } from '../models/Subsite.js';
 import { canSeeSubsite } from '../lib/subsiteVisibility.js';
 
 /**
- * resolveTenant — à appliquer sur toute route /s/:slug/*
+ * resolveTenant — apply to every /s/:slug/* route
  *
- * Lit req.params.slug, charge le sous-site, et injecte req.tenant.
- * Si le slug est invalide → 404. Toute logique en aval peut supposer que
- * req.tenant existe et est un sous-site légitime.
+ * Reads req.params.slug, loads the subsite and sets req.tenant.
+ * Invalid slug → 404. Anything downstream may assume req.tenant exists and
+ * is a legitimate subsite.
  *
- * Un sous-site réservé aux admins (visibility = 'admin') répond aussi 404
- * à qui n'y a pas accès : toutes les routes /s/:slug/* passent par
- * authenticate ou optionalAuth AVANT ce middleware, donc req.user est posé.
+ * An admin-only subsite (visibility = 'admin') also answers 404 to anyone
+ * without access: every /s/:slug/* route goes through authenticate or
+ * optionalAuth BEFORE this middleware, so req.user is set.
  */
 export async function resolveTenant(req, res, next) {
   const slug = req.params.slug;
@@ -30,13 +30,13 @@ export async function resolveTenant(req, res, next) {
 }
 
 /**
- * requireTenantAccess — à chaîner après authenticate + resolveTenant.
+ * requireTenantAccess — chain after authenticate + resolveTenant.
  *
- * Autorise uniquement :
- *   - le superadmin global (can_manage_admin === true)
- *   - ou un utilisateur rattaché à ce tenant (home_subsite_id === tenant.id)
+ * Only allows:
+ *   - the global superadmin (can_manage_admin === true)
+ *   - or a user attached to this tenant (home_subsite_id === tenant.id)
  *
- * Usage typique : routes admin du sous-site, ex. PATCH /s/:slug/cartels/:id
+ * Typical use: subsite admin routes, e.g. PATCH /s/:slug/cartels/:id
  */
 export function requireTenantAccess(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Non authentifié' });
@@ -52,22 +52,22 @@ export function requireTenantAccess(req, res, next) {
 }
 
 /**
- * Construit le scope utilisé par les modèles Cartel/Partner pour filtrer
- * par sous-site. Centralisé ici pour éviter les divergences.
+ * Builds the scope used by the Cartel/Partner models to filter by subsite.
+ * Centralised here to avoid divergence.
  *
- * Retourne :
- *   { type: 'subsite', id }  — sous-site explicite (route /s/:slug/*)
- *   { type: 'main' }         — site principal (subsite_id IS NULL)
- *   { type: 'home' }         — scope automatique sur le home_subsite_id de l'user
- *   { type: 'global' }       — pas de filtre (superadmin uniquement)
+ * Returns:
+ *   { type: 'subsite', id }  — explicit subsite (/s/:slug/* route)
+ *   { type: 'main' }         — main site (subsite_id IS NULL)
+ *   { type: 'home' }         — automatic scope on the user's home_subsite_id
+ *   { type: 'global' }       — no filter (superadmin only)
  */
 /**
- * Périmètre d'export / lecture de cartels d'un compte authentifié (modèle v33).
- * Renvoie une valeur compatible avec CartelModel.findAll({ subsiteFilter }) :
- *   - superadmin              → 'none'         (tous les cartels)
- *   - compte de sous-site     → { id: home }   (uniquement son sous-site)
- *   - compte principal        → 'main'         (cartels sans sous-site)
- * Garantit qu'un exportateur ne lit jamais hors de son périmètre.
+ * Cartel export / read perimeter of an authenticated account (v33 model).
+ * Returns a value compatible with CartelModel.findAll({ subsiteFilter }):
+ *   - superadmin              → 'none'         (every cartel)
+ *   - subsite account         → { id: home }   (their subsite only)
+ *   - main-site account       → 'main'         (cartels without a subsite)
+ * Guarantees an exporter never reads outside their perimeter.
  */
 export function resolveCartelExportScope(req) {
   if (req.user?.can_manage_admin) return 'none';
@@ -75,7 +75,7 @@ export function resolveCartelExportScope(req) {
   return 'main';
 }
 
-/** True si un cartel chargé tombe dans le périmètre d'export résolu ci-dessus. */
+/** True if a loaded cartel falls within the export perimeter resolved above. */
 export function cartelMatchesExportScope(cartel, scope) {
   if (!cartel) return false;
   if (scope === 'none') return true;

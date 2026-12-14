@@ -1,6 +1,6 @@
 /**
- * Mission.js — Modèle MySQL pour les missions affichées sur la page
- * publique /participer (appels à participation thématiques, dépliables).
+ * Mission.js — MySQL model for the missions shown on the public
+ * /participer page (thematic calls for participation, collapsible).
  */
 import pool from '../lib/db.js';
 
@@ -19,8 +19,8 @@ const ALLOWED_FIELDS = [
 export const MissionModel = {
 
   /**
-   * Liste les missions. Par défaut tri par display_order ASC puis created_at ASC
-   * (les plus anciennes d'abord — l'ordre est défini par l'admin).
+   * Lists the missions. Default sort: display_order ASC then created_at ASC
+   * (oldest first — the order is set by the admin).
    * @param {object} [opts]
    * @param {boolean} [opts.publishedOnly=false]
    */

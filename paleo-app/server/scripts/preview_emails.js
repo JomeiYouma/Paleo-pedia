@@ -1,8 +1,8 @@
-/** Aperçu des mails métier (emailTemplates.js), sans toucher à la base.
- *  Utile pour ajuster les formulations sans déclencher de vrais événements.
+/** Preview of the business emails (emailTemplates.js), without touching the database.
+ *  Handy to tune the wording without triggering real events.
  *
- *  Usage : node server/scripts/preview_emails.js               → affiche
- *          node server/scripts/preview_emails.js --send <mail> → envoie aussi */
+ *  Usage: node server/scripts/preview_emails.js               → prints
+ *         node server/scripts/preview_emails.js --send <mail> → also sends */
 import 'dotenv/config';
 import { renderEventEmail, TEMPLATED_TYPES } from '../services/emailTemplates.js';
 import { subjectPrefix } from '../services/eventDispatcher.js';
@@ -10,7 +10,7 @@ import { sendMail } from '../services/mailer.js';
 
 const sendTo = process.argv.includes('--send') ? process.argv[process.argv.indexOf('--send') + 1] : null;
 
-// Jeux de données représentatifs : mêmes formes de payload que les contrôleurs.
+// Representative data: same payload shapes as the controllers.
 const cases = [
   {
     type: 'contact_message.created',
@@ -38,20 +38,20 @@ const cases = [
   },
 ];
 
-console.log('Types disposant d\'un mail dédié :', TEMPLATED_TYPES.join(', '), '\n');
+console.log('Types with a dedicated email:', TEMPLATED_TYPES.join(', '), '\n');
 
 for (const c of cases) {
   const tpl = renderEventEmail(c);
-  if (!tpl) { console.log(`✗ ${c.type} : aucun template rendu !\n`); continue; }
+  if (!tpl) { console.log(`✗ ${c.type}: no template rendered!\n`); continue; }
   const subject = `${subjectPrefix('[Paléo]', tpl.category)} ${tpl.subject}`;
   console.log('='.repeat(72));
-  console.log('Sujet    :', subject);
-  console.log('Reply-To :', tpl.replyTo ? `${tpl.replyTo.name} <${tpl.replyTo.address}>` : '(aucun)');
+  console.log('Subject  :', subject);
+  console.log('Reply-To :', tpl.replyTo ? `${tpl.replyTo.name} <${tpl.replyTo.address}>` : '(none)');
   console.log('-'.repeat(72));
   console.log(tpl.text);
   if (sendTo) {
     const r = await sendMail({ to: sendTo, subject, text: tpl.text, replyTo: tpl.replyTo || undefined });
-    console.log(r.sent ? `→ envoyé à ${sendTo}` : `→ NON envoyé : ${r.error || 'skipped'}`);
+    console.log(r.sent ? `→ sent to ${sendTo}` : `→ NOT sent: ${r.error || 'skipped'}`);
   }
   console.log('');
 }

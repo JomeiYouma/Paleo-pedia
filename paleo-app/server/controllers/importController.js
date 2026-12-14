@@ -1,14 +1,14 @@
 /**
  * importController.js
- * POST /api/import — Importe un ZIP contenant cartels.json + images.
+ * POST /api/import — Imports a ZIP containing cartels.json + images.
  *
- * Le ZIP doit avoir la structure :
- *   cartels.json          (Array de cartels)
- *   images/photo.jpg      (optionnel, chemin correspondant à image_path dans le JSON)
- *   ou juste photo.jpg    (à la racine, même nom que image_path)
+ * The ZIP must be laid out as:
+ *   cartels.json          (array of cartels)
+ *   images/photo.jpg      (optional, path matching image_path in the JSON)
+ *   or just photo.jpg     (at the root, same name as image_path)
  *
- * Les images sont extraites et sauvegardées dans server/uploads/.
- * Chaque cartel est inséré en base avec status='draft'.
+ * Images are extracted and saved into UPLOADS_DIR.
+ * Each cartel is inserted with status='draft'.
  */
 
 import multer from 'multer';
@@ -19,10 +19,10 @@ import { CartelModel } from '../models/Cartel.js';
 import { UPLOADS_DIR } from './uploadController.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
-// Multer en mémoire pour recevoir le ZIP
+// In-memory multer to receive the ZIP
 const zipUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 200 * 1024 * 1024 }, // 200 Mo
@@ -48,7 +48,7 @@ export const ImportController = {
       return res.status(400).json({ error: 'Fichier ZIP invalide ou corrompu.' });
     }
 
-    // Lire cartels.json
+    // Read cartels.json
     const jsonFile = zip.file('cartels.json');
     if (!jsonFile) {
       return res.status(400).json({ error: 'Le ZIP doit contenir un fichier cartels.json à la racine.' });
@@ -63,7 +63,7 @@ export const ImportController = {
       return res.status(400).json({ error: 'cartels.json invalide : ' + e.message });
     }
 
-    // Extraire les images du ZIP vers /uploads/
+    // Extract the images from the ZIP into UPLOADS_DIR
     const imageMap = {}; // originalName → savedFilename
     const imageFiles = Object.entries(zip.files).filter(([name, f]) =>
       !f.dir && /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(name)
@@ -77,17 +77,17 @@ export const ImportController = {
       const buf = await zipEntry.async('nodebuffer');
       fs.writeFileSync(destPath, buf);
       imageMap[originalName] = savedName;
-      // Aussi indexer par chemin complet (ex: "images/photo.jpg" → "photo.jpg")
+      // Also index by full path (e.g. "images/photo.jpg" → "photo.jpg")
       imageMap[zipPath] = savedName;
     }
 
-    // Insérer les cartels
+    // Insert the cartels
     const results = { created: 0, errors: [] };
     const userId  = req.user?.id ?? null;
 
     for (const [idx, raw] of cartelsData.entries()) {
       try {
-        // Résoudre l'image : chercher dans imageMap par basename ou chemin complet
+        // Resolve the image: look it up in imageMap by basename or full path
         let imagePath = raw.image_path || '';
         const imgBasename = path.basename(imagePath);
         if (imageMap[imagePath])  imagePath = `/api/images/${imageMap[imagePath]}`;
@@ -109,7 +109,7 @@ export const ImportController = {
             image_path:     imagePath,
             status:         'draft',
             visible:        false,
-            category_ids:   [], // Les catégories peuvent être re-liées manuellement
+            category_ids:   [], // Categories can be re-linked by hand
           },
           userId
         );
@@ -119,8 +119,8 @@ export const ImportController = {
       }
     }
 
-    // Un seul événement de synthèse par import (≠ un par cartel : éviterait de
-    // noyer le journal lors d'un import de masse).
+    // A single summary event per import (rather than one per cartel, which
+    // would flood the log during a bulk import).
     dispatch({
       type: 'cartel.imported', req,
       summary: `${results.created} cartel(s) importé(s)`,

@@ -1,16 +1,16 @@
 /**
- * Subsite.js — Modèle MySQL pour les sous-sites
+ * Subsite.js — MySQL model for subsites
  *
- * Un subsite est lié à UNE source qui détermine son corpus de cartels :
- *   - mode catégorie : `category_id` set, `workshop_id` null. Les cartels
- *     du subsite sont ceux dont `cartels.subsite_id = subsite.id`
- *     (curation manuelle via l'admin du subsite).
- *   - mode atelier   : `workshop_id` set, `category_id` null. Les cartels
- *     du subsite sont ceux de l'atelier via la table `workshop_cartels`
- *     (vue live, pas de modif de `cartels.subsite_id`).
+ * A subsite is bound to ONE source that defines its cartel corpus:
+ *   - category mode: `category_id` set, `workshop_id` null. The subsite's
+ *     cartels are those with `cartels.subsite_id = subsite.id`
+ *     (manual curation through the subsite admin).
+ *   - workshop mode: `workshop_id` set, `category_id` null. The subsite's
+ *     cartels are the workshop's, through the `workshop_cartels` table
+ *     (live view, `cartels.subsite_id` is not changed).
  *
- * La contrainte « exactement un des deux » est appliquée au niveau du
- * controller (cf. SubsiteController).
+ * The "exactly one of the two" constraint is enforced in the controller
+ * (see SubsiteController).
  */
 import pool from '../lib/db.js';
 
@@ -19,8 +19,8 @@ const parseBlocks = (raw) => {
   try { return JSON.parse(raw); } catch { return []; }
 };
 
-// JOIN partagé entre findAll et findBySlug. Les LEFT JOIN permettent au
-// subsite d'avoir EITHER category_id OR workshop_id sans perdre la row.
+// JOIN shared by findAll and findBySlug. The LEFT JOINs let a subsite have
+// EITHER category_id OR workshop_id without losing the row.
 const BASE_SELECT = `
   SELECT s.*,
          c.name  AS category_name,
@@ -33,7 +33,7 @@ const BASE_SELECT = `
 
 export const SubsiteModel = {
 
-  /** Tous les sous-sites (avec nom de la source : catégorie ou atelier) */
+  /** Every subsite (with the source's name: category or workshop) */
   async findAll() {
     const [rows] = await pool.query(`${BASE_SELECT} ORDER BY s.name ASC`);
     return rows.map(r => ({
@@ -43,10 +43,10 @@ export const SubsiteModel = {
     }));
   },
 
-  /** Un sous-site par slug — version légère (une seule requête, sans les
-   *  partenaires). Suffit pour construire les balises Open Graph servies à
-   *  chaque chargement de page (cf. lib/socialMeta.js) sans payer les requêtes
-   *  partenaires de findBySlug. */
+  /** A subsite by slug — light version (a single query, without the
+   *  partners). Enough to build the Open Graph tags served on every page
+   *  load (see lib/socialMeta.js) without paying for findBySlug's partner
+   *  queries. */
   async findMetaBySlug(slug) {
     const [[row]] = await pool.query(`${BASE_SELECT} WHERE s.slug = ?`, [slug]);
     if (!row) return null;
@@ -57,12 +57,12 @@ export const SubsiteModel = {
     };
   },
 
-  /** Un sous-site par slug, avec ses partenaires (picks + obligatoires + exclusifs) */
+  /** A subsite by slug, with its partners (picks + mandatory + exclusive) */
   async findBySlug(slug) {
     const [[row]] = await pool.query(`${BASE_SELECT} WHERE s.slug = ?`, [slug]);
     if (!row) return null;
 
-    // Picks explicites (via subsite_partners)
+    // Explicit picks (through subsite_partners)
     const [picked] = await pool.query(`
       SELECT p.*, sp.sort_order, sp.partner_tier
       FROM partners p
@@ -71,7 +71,7 @@ export const SubsiteModel = {
       ORDER BY CASE WHEN sp.partner_tier = 'primary' THEN 0 ELSE 1 END, sp.sort_order ASC, p.name ASC
     `, [row.id]);
 
-    // Obligatoires (affichés en regular sur tous les sous-sites, sauf si déjà picked)
+    // Mandatory partners (shown as regular on every subsite, unless already picked)
     const [mandatory] = await pool.query(`
       SELECT * FROM partners WHERE is_mandatory = 1 ORDER BY name ASC
     `);
@@ -94,7 +94,7 @@ export const SubsiteModel = {
     };
   },
 
-  /** Créer un sous-site (mode catégorie OU mode atelier — XOR appliqué côté controller) */
+  /** Creates a subsite (category mode OR workshop mode — XOR enforced in the controller) */
   async create({ slug, name, category_id = null, workshop_id = null, primary_color = '#D65A5A', planet_type = null, visibility = 'listed', content_blocks = [], content_blocks_en = [] }) {
     const id = crypto.randomUUID();
     await pool.query(
@@ -105,10 +105,10 @@ export const SubsiteModel = {
     return this.findBySlug(slug);
   },
 
-  /** Mettre à jour un sous-site.
-   *  `allowedFields` restreint les colonnes éditables — passé par le
-   *  controller selon le rôle (owner = sous-ensemble, superadmin = tout
-   *  sauf source qui reste figée une fois le subsite créé). */
+  /** Updates a subsite.
+   *  `allowedFields` restricts the editable columns — passed by the
+   *  controller depending on the role (owner = subset, superadmin = everything
+   *  except the source, which is frozen once the subsite exists). */
   async update(slug, data, allowedFields = ['name', 'primary_color', 'content_blocks', 'content_blocks_en', 'slug']) {
     const JSON_FIELDS = new Set(['content_blocks', 'content_blocks_en']);
     const sets = [];
@@ -125,7 +125,7 @@ export const SubsiteModel = {
     return this.findBySlug(data.slug ?? slug);
   },
 
-  /** Associer des partenaires à un sous-site (remplace tout) */
+  /** Links partners to a subsite (replaces all of them) */
   async setPartners(subsiteId, payload = []) {
     const isArrayPayload = Array.isArray(payload);
     const primaryPartnerIds = isArrayPayload ? [] : (payload.primaryPartnerIds || []);
@@ -147,7 +147,7 @@ export const SubsiteModel = {
     );
   },
 
-  /** Supprimer un sous-site */
+  /** Deletes a subsite */
   async delete(slug) {
     await pool.query('DELETE FROM subsites WHERE slug = ?', [slug]);
   },

@@ -1,10 +1,10 @@
 /**
  * partnerController.js
- * CRUD global des partenaires avec isolation par sous-site :
- *   - Superadmin  : tout accès, peut créer des partenaires obligatoires
- *   - Tenant admin: voit le pool public + ses exclusifs, peut créer/modifier
- *                   uniquement ses exclusifs (owner_subsite_id = home_subsite_id)
- *   - Anonyme     : voit uniquement le pool public
+ * Global partner CRUD with per-subsite isolation:
+ *   - Superadmin  : full access, can create mandatory partners
+ *   - Tenant admin: sees the public pool + their exclusives, can only
+ *                   create/edit their exclusives (owner_subsite_id = home_subsite_id)
+ *   - Anonymous   : only sees the public pool
  */
 import { PartnerModel } from '../models/Partner.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
@@ -18,18 +18,18 @@ function resolvePartnerScope(req) {
 
 function canModifyPartner(req, partner) {
   if (req.user?.can_manage_admin) return true;
-  // Un compte ne modifie que les partenaires de SON périmètre : owner_subsite_id
-  // doit égaler son home_subsite_id (null = pool du site principal).
+  // An account only edits partners in ITS perimeter: owner_subsite_id must
+  // equal its home_subsite_id (null = main site pool).
   return partner.owner_subsite_id === (req.user?.home_subsite_id ?? null);
 }
 
 /**
- * Peut créer/modifier des partenaires (modèle v33) :
+ * May create/edit partners (v33 model):
  *   - superadmin
- *   - owner d'un sous-site (can_manage_team) → ses exclusifs
- *   - gestionnaire de contenu (can_manage_content) → son périmètre
- *     (compte principal → pool principal ; compte sous-site → ses exclusifs)
- * Le périmètre exact est ensuite vérifié par canModifyPartner.
+ *   - subsite owner (can_manage_team) → their exclusives
+ *   - content manager (can_manage_content) → their perimeter
+ *     (main-site account → main pool; subsite account → its exclusives)
+ * The exact perimeter is then checked by canModifyPartner.
  */
 function canManagePartners(req) {
   if (req.user?.can_manage_admin) return true;
@@ -84,7 +84,7 @@ export const PartnerController = {
       if (!name) return res.status(400).json({ error: 'name est requis' });
 
       const isSuperadmin = !!req.user?.can_manage_admin;
-      // Les flags sensibles sont ignorés depuis le body pour les non-superadmins
+      // Sensitive flags from the body are ignored for non-superadmins
       const is_mandatory = isSuperadmin ? !!req.body.is_mandatory : false;
       const owner_subsite_id = isSuperadmin
         ? (req.body.owner_subsite_id ?? null)
@@ -116,7 +116,7 @@ export const PartnerController = {
         return res.status(403).json({ error: 'Non autorisé' });
       }
 
-      // Filtrer les champs sensibles pour les non-superadmins
+      // Filter out sensitive fields for non-superadmins
       const isSuperadmin = !!req.user?.can_manage_admin;
       const data = { ...req.body };
       if (!isSuperadmin) {

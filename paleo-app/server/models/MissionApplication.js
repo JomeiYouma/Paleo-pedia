@@ -1,10 +1,10 @@
 /**
- * MissionApplication.js — Modèle MySQL pour les candidatures soumises
- * depuis le formulaire public en bas de /participer.
+ * MissionApplication.js — MySQL model for the applications sent from the
+ * public form at the bottom of /participer.
  *
- * Une candidature est juste un message en lecture seule du point de vue
- * de l'app (pas d'édition possible). L'admin la consulte via le journal
- * d'événements ou via une future page admin.
+ * An application is just a read-only message from the app's point of view
+ * (no editing). The admin reads it through the event log or a future admin
+ * page.
  */
 import pool from '../lib/db.js';
 

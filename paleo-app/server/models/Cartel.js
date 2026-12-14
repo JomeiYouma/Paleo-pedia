@@ -7,8 +7,8 @@ const TEXT_FIELDS = [
   'date', 'visible', 'lat', 'lng', 'submitter_contact',
 ];
 
-// `details_blocks` est un JSON.stringify d'un tableau de blocs en BDD.
-// `use_internal_details` est un TINYINT(1) qu'on expose en boolean côté API.
+// `details_blocks` is a JSON.stringify of an array of blocks in the database.
+// `use_internal_details` is a TINYINT(1) exposed as a boolean by the API.
 const parseDetailsBlocks = (raw) => {
   if (!raw) return [];
   try { return JSON.parse(raw); } catch { return []; }
@@ -38,7 +38,7 @@ function buildSelectFull({ includeWorkshops = false } = {}) {
 `;
 }
 
-/** Parse les catégories retournées (MySQL renvoie du JSON en string selon le driver) */
+/** Parses the returned categories (MySQL returns JSON as a string depending on the driver) */
 function parseCartel(row) {
   if (!row) return null;
   
@@ -72,7 +72,7 @@ function parseCartel(row) {
 
   row.imageCredit = row.image_credit || '';
   delete row.image_credit;
-  // Convertir TINYINT(1) en boolean
+  // Convert TINYINT(1) to boolean
   row.visible = !!row.visible;
   row.use_internal_details = !!row.use_internal_details;
   row.details_blocks = parseDetailsBlocks(row.details_blocks);
@@ -85,14 +85,14 @@ export const CartelModel = {
     const conditions = [];
     const values = [];
 
-    // Isolation par sous-site — toujours appliquée, même valeur 'none' = pas de filtre
-    // (superadmin uniquement ; les contrôleurs sont responsables de ne jamais envoyer 'none' pour un non-superadmin)
+    // Per-subsite isolation — always applied; the value 'none' = no filter
+    // (superadmin only; controllers must never send 'none' for a non-superadmin)
     //
-    // Subsite « mode atelier » : si le filtre contient workshopId, le corpus
-    // n'est PAS cartels.subsite_id = subsite.id (vide la plupart du temps,
-    // les cartels d'un atelier vivant ailleurs) mais l'ensemble des cartels
-    // membres de l'atelier via workshop_cartels. C'est une vue live sur
-    // l'atelier — adds/removals dans l'atelier se reflètent immédiatement.
+    // "Workshop mode" subsite: if the filter contains workshopId, the corpus
+    // is NOT cartels.subsite_id = subsite.id (empty most of the time, since a
+    // workshop's cartels live elsewhere) but every cartel belonging to the
+    // workshop through workshop_cartels. It is a live view of the workshop —
+    // additions/removals in the workshop show up immediately.
     if (subsiteFilter === 'main') {
       conditions.push('c.subsite_id IS NULL');
     } else if (subsiteFilter === 'main_feed') {
@@ -104,7 +104,7 @@ export const CartelModel = {
       conditions.push('c.subsite_id = ?');
       values.push(subsiteFilter.id);
     }
-    // subsiteFilter === 'none' ou undefined → aucun filtre (superadmin global)
+    // subsiteFilter === 'none' or undefined → no filter (global superadmin)
 
     if (status)              { conditions.push('c.status = ?');   values.push(status); }
     if (visible !== undefined) { conditions.push('c.visible = ?'); values.push(visible ? 1 : 0); }
@@ -142,18 +142,18 @@ export const CartelModel = {
       await client.query('START TRANSACTION');
       const id = randomUUID();
 
-      // `visible` suit `status='published'` : la colonne est vestigiale mais
-      // encore lue côté frontend pour masquer les cartels non publiés. On la
-      // synchronise ici pour qu'un cartel créé directement en 'published'
-      // apparaisse aux visiteurs anonymes.
+      // `visible` follows `status='published'`: the column is vestigial but
+      // still read by the front end to hide unpublished cartels. It is synced
+      // here so a cartel created directly as 'published' shows up for
+      // anonymous visitors.
       const cartelStatus = data.status ?? 'draft';
       const visible = cartelStatus === 'published' ? 1 : (data.visible ? 1 : 0);
 
-      // submitter_contact : email/tél du contact à recontacter au sujet du cartel.
-      // - Visiteur anonyme : son propre contact (champ obligatoire côté UI).
-      // - Admin connecté : contact d'un tiers s'il saisit le cartel pour quelqu'un
-      //   d'autre (cf. Create.jsx label "Contact de l'auteur"). Si vide, on stocke
-      //   null et on retombera sur l'email du compte au moment du recontact.
+      // submitter_contact: email/phone of the person to contact about the cartel.
+      // - Anonymous visitor: their own contact (mandatory field in the UI).
+      // - Logged-in admin: a third party's contact when entering the cartel for
+      //   someone else (see Create.jsx label "Contact de l'auteur"). When empty,
+      //   null is stored and the account email is used when following up.
       const submitterContact = typeof data.submitter_contact === 'string'
         ? data.submitter_contact.trim().slice(0, 255) || null
         : null;
@@ -259,18 +259,18 @@ export const CartelModel = {
   },
 
   async setStatus(id, status) {
-    // `visible` est une colonne vestigiale encore lue par le frontend
-    // (Library.jsx filtre les visiteurs anonymes sur c.visible). On la
-    // synchronise avec le statut : visible=1 uniquement quand publié.
+    // `visible` is a vestigial column still read by the front end
+    // (Library.jsx filters anonymous visitors on c.visible). It is kept in
+    // sync with the status: visible=1 only when published.
     const visible = status === 'published' ? 1 : 0;
     if (status === 'archived') {
-      // On archive : mémoriser le statut d'origine dans archived_from pour
-      // pouvoir afficher une pastille (« Brouillon » / « En attente ») et savoir
-      // où le cartel retombera si on le désarchive. IF(...) rend l'opération
-      // idempotente : ré-archiver un cartel déjà archivé ne remplace pas la
-      // valeur d'origine par 'archived'. L'assignation à archived_from précède
-      // celle de status pour lire l'ANCIENNE valeur (MySQL évalue le SET de
-      // gauche à droite).
+      // Archiving: remember the original status in archived_from so a badge
+      // ("Brouillon" / "En attente") can be shown and so we know where the
+      // cartel goes back when unarchived. IF(...) makes the operation
+      // idempotent: re-archiving an archived cartel does not overwrite the
+      // original value with 'archived'. The archived_from assignment comes
+      // before the status one so it reads the OLD value (MySQL evaluates SET
+      // left to right).
       await query(
         `UPDATE cartels
             SET archived_from = IF(status <> 'archived', status, archived_from),
@@ -280,13 +280,13 @@ export const CartelModel = {
         [id]
       );
     } else if (status === 'published') {
-      // Quitter l'état archivé (ou publier tout court) : on efface archived_from.
+      // Leaving the archived state (or simply publishing): clear archived_from.
       await query(
         'UPDATE cartels SET status = ?, visible = ?, archived_from = NULL, published_at = NOW() WHERE id = ?',
         [status, visible, id]
       );
     } else {
-      // draft / pending_review : idem, on efface la mémoire d'archivage.
+      // draft / pending_review: same, clear the archive memory.
       await query(
         'UPDATE cartels SET status = ?, visible = ?, archived_from = NULL WHERE id = ?',
         [status, visible, id]
@@ -295,12 +295,12 @@ export const CartelModel = {
     return this.findById(id);
   },
 
-  /** Marque un cartel de sous-site comme soumis pour validation sur le site principal */
+  /** Marks a subsite cartel as submitted for review on the main site */
   /**
-   * Marque un cartel comme soumis pour validation sur le site principal.
-   * Idempotent : si submitted_to_main_at est déjà renseigné, on conserve
-   * l'horodatage de la première soumission (évite de perdre l'historique
-   * quand le contrôleur appelle cette méthode sur chaque update).
+   * Marks a cartel as submitted for review on the main site.
+   * Idempotent: if submitted_to_main_at is already set, the timestamp of
+   * the first submission is kept (so history is not lost when the
+   * controller calls this method on every update).
    */
   async markSubmittedToMain(id) {
     await query(
@@ -313,7 +313,7 @@ export const CartelModel = {
     return this.findById(id);
   },
 
-  /** Retire une soumission (owner side) ou la rejette (superadmin side) */
+  /** Withdraws a submission (owner side) or rejects it (superadmin side) */
   async clearSubmissionToMain(id) {
     await query(
       'UPDATE cartels SET submitted_to_main_at = NULL, visible_on_main = 0 WHERE id = ?',
@@ -322,18 +322,18 @@ export const CartelModel = {
     return this.findById(id);
   },
 
-  /** Superadmin : approuve un cartel soumis pour affichage sur le site principal */
+  /** Superadmin: approves a submitted cartel for display on the main site */
   async approveForMain(id) {
     await query('UPDATE cartels SET visible_on_main = 1 WHERE id = ?', [id]);
     return this.findById(id);
   },
 
   /**
-   * Re-met en file de validation principale un cartel DÉJÀ approuvé qui vient
-   * d'être modifié par son sous-site (mode 'strict'). On retire du principal
-   * (visible_on_main = 0) et on rafraîchit l'horodatage pour que la soumission
-   * réapparaisse en bas de la file (≠ markSubmittedToMain qui conserve la date
-   * d'origine via IFNULL).
+   * Re-queues for main-site review a cartel ALREADY approved that its subsite
+   * has just edited ('strict' mode). It is removed from the main site
+   * (visible_on_main = 0) and the timestamp is refreshed so the submission
+   * shows up at the bottom of the queue (unlike markSubmittedToMain, which
+   * keeps the original date through IFNULL).
    */
   async requeueForMain(id) {
     await query(
@@ -343,7 +343,7 @@ export const CartelModel = {
     return this.findById(id);
   },
 
-  /** Liste des cartels de sous-sites soumis et en attente de décision */
+  /** Lists subsite cartels that were submitted and await a decision */
   async findPendingSubmissions({ limit = 50, offset = 0 } = {}) {
     const { rows } = await query(
       `${buildSelectFull()}
@@ -363,16 +363,15 @@ export const CartelModel = {
   },
 
   /**
-   * Agrégations pour la page de statistiques admin.
+   * Aggregations for the admin statistics page.
    *
-   * Tous les filtres s'appliquent à la sous-population de cartels comptée par
-   * chaque agrégation. On enchaîne plusieurs requêtes en parallèle plutôt
-   * qu'une grosse requête agrégée : plus simple à lire, chaque GROUP BY a sa
-   * propre logique.
+   * Every filter applies to the subset of cartels counted by each
+   * aggregation. Several queries run in parallel rather than one big
+   * aggregated query: easier to read, each GROUP BY has its own logic.
    *
-   * `subsiteFilter` suit le même contrat que findAll() : 'none' = aucun filtre
-   * (superadmin global), 'main' = site principal uniquement, { id } = un sous-site.
-   * Le contrôleur est responsable de ne jamais passer 'none' à un non-superadmin.
+   * `subsiteFilter` follows the same contract as findAll(): 'none' = no filter
+   * (global superadmin), 'main' = main site only, { id } = one subsite.
+   * The controller must never pass 'none' for a non-superadmin.
    */
   async getStats({
     subsiteFilter,
@@ -388,7 +387,7 @@ export const CartelModel = {
     const conditions = [];
     const values = [];
 
-    // Cf. findAll() pour la sémantique du subsiteFilter (notamment workshopId).
+    // See findAll() for the subsiteFilter semantics (workshopId in particular).
     if (subsiteFilter === 'main') {
       conditions.push('c.subsite_id IS NULL');
     } else if (subsiteFilter && typeof subsiteFilter === 'object' && subsiteFilter.workshopId) {
@@ -408,9 +407,9 @@ export const CartelModel = {
     if (exhumePar)   { conditions.push('c.exhume_par LIKE ?'); values.push(`%${exhumePar}%`); }
     if (visible !== undefined) { conditions.push('c.visible = ?'); values.push(visible ? 1 : 0); }
 
-    // Bornes sur `annee` : la colonne est VARCHAR (peut contenir "Antiquité",
-    // "vers 1750"…). On n'applique le filtre numérique qu'aux valeurs
-    // entièrement composées d'un entier (signe optionnel).
+    // Bounds on `annee`: the column is a VARCHAR (may hold "Antiquité",
+    // "vers 1750"…). The numeric filter only applies to values made
+    // entirely of an integer (optional sign).
     if (yearMin !== undefined && yearMin !== null && yearMin !== '') {
       conditions.push(`c.annee REGEXP '^-?[0-9]+$' AND CAST(c.annee AS SIGNED) >= ?`);
       values.push(parseInt(yearMin, 10));
@@ -479,8 +478,8 @@ export const CartelModel = {
         values
       ),
 
-      // Distribution par époque : on ne garde que les `annee` numériques pour
-      // que le client puisse bucketiser proprement (50 ou 100 ans selon plage).
+      // Distribution by era: only numeric `annee` values are kept so the
+      // client can bucket them cleanly (50 or 100 years depending on the range).
       query(
         `SELECT CAST(c.annee AS SIGNED) AS year, COUNT(*) AS count
            FROM cartels c
@@ -490,11 +489,11 @@ export const CartelModel = {
         values
       ),
 
-      // `exhume_par` est saisi librement et contient souvent plusieurs noms
-      // séparés par virgules, "et" ou "&" (« Jean Dupont, Marie Curie et Paul X »).
-      // On récupère donc les chaînes brutes et on splitte côté JS pour compter
-      // chaque contributeur individuellement, sinon "Alice, Bob" et "Alice"
-      // seraient comptés comme deux contributeurs distincts.
+      // `exhume_par` is free text and often holds several names separated by
+      // commas, "et" or "&" ("Jean Dupont, Marie Curie et Paul X"). The raw
+      // strings are fetched and split in JS so each contributor is counted
+      // individually; otherwise "Alice, Bob" and "Alice" would count as two
+      // distinct contributors.
       query(
         `SELECT c.exhume_par AS raw
            FROM cartels c
@@ -503,12 +502,12 @@ export const CartelModel = {
       ),
     ]);
 
-    // Agrégation des contributeurs : split sur "," "&" et "et" (avec frontières
-    // de mot pour ne pas casser des noms comme "Etienne"), trim, dédup par
-    // forme normalisée (lower + sans diacritiques + collapse spaces) pour
-    // fusionner "Cédric Carles", "Cedric Carles" et "cedric  carles". Pour
-    // l'affichage, on garde la graphie la plus accentuée rencontrée (Cédric
-    // l'emporte sur Cedric), à comptage de diacritiques égal la première.
+    // Contributor aggregation: split on "," "&" and "et" (with word
+    // boundaries so names like "Etienne" are not broken), trim, dedupe on a
+    // normalised form (lowercase + no diacritics + collapsed spaces) to merge
+    // "Cédric Carles", "Cedric Carles" and "cedric  carles". For display, the
+    // most accented spelling seen wins (Cédric over Cedric); on equal
+    // diacritic count, the first one.
     const SPLIT_RE = /\s*(?:,|&|\bet\b|\bET\b)\s*/g;
     const normalizeKey = (s) =>
       s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ');
@@ -517,7 +516,7 @@ export const CartelModel = {
       const stripped = decomposed.replace(/\p{Diacritic}/gu, '');
       return decomposed.length - stripped.length;
     };
-    const exhumeCounts = new Map(); // key normalisée → { name, count }
+    const exhumeCounts = new Map(); // normalised key → { name, count }
     for (const row of topExhumeRes.rows) {
       const raw = (row.raw || '').trim();
       if (!raw) continue;

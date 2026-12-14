@@ -1,6 +1,6 @@
 import { query } from '../lib/db.js';
 
-// Cache en mémoire pour éviter une requête SQL à chaque soumission
+// In-memory cache so each submission does not cost a SQL query
 let _cache = null;
 let _cacheTs = 0;
 const CACHE_TTL = 60_000; // 60 secondes
@@ -24,7 +24,7 @@ export const SettingModel = {
       'INSERT INTO settings (key_name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = ?',
       [key, String(value), String(value)]
     );
-    _cache = null; // Invalider le cache
+    _cache = null; // invalidate the cache
   },
 
   async setMany(pairs) {
@@ -34,7 +34,7 @@ export const SettingModel = {
     _cache = null;
   },
 
-  /** Retourne les settings depuis le cache (pour le middleware critique) */
+  /** Returns the settings from the cache (for the critical middleware) */
   async getCached() {
     const now = Date.now();
     if (_cache && now - _cacheTs < CACHE_TTL) return _cache;

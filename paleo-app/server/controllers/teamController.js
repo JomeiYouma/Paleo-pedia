@@ -1,14 +1,14 @@
 /**
  * teamController.js
- * Gestion d'équipe scopée à un sous-site (/api/s/:slug/users).
+ * Team management scoped to one subsite (/api/s/:slug/users).
  *
- * Règles de sécurité :
- *   - Actions autorisées pour : superadmin (can_manage_admin) OU
- *     owner du sous-site (can_manage_team && home_subsite_id === req.tenant.id)
- *   - Un owner ne peut PAS créer ou promouvoir un superadmin (can_manage_admin)
- *   - Un owner ne peut PAS déplacer un utilisateur vers un autre sous-site
- *   - Un owner ne peut PAS modifier/supprimer un superadmin
- *   - Les utilisateurs gérés doivent avoir home_subsite_id === req.tenant.id
+ * Security rules:
+ *   - Actions allowed for: superadmin (can_manage_admin) OR
+ *     the subsite owner (can_manage_team && home_subsite_id === req.tenant.id)
+ *   - An owner can NOT create or promote a superadmin (can_manage_admin)
+ *   - An owner can NOT move a user to another subsite
+ *   - An owner can NOT edit/delete a superadmin
+ *   - Managed users must have home_subsite_id === req.tenant.id
  */
 import { z } from 'zod';
 import { UserModel } from '../models/User.js';
@@ -20,9 +20,9 @@ const CreateSchema = z.object({
   password: z.string().min(8, 'Mot de passe : 8 caractères minimum'),
 });
 
-// Permissions v33 accordables par un owner à ses membres. Volontairement SANS
-// can_manage_admin (un owner ne crée pas de superadmin) ni home_subsite_id (pas
-// de déplacement cross-sous-site) — cf. garde dans update().
+// v33 permissions an owner may grant to their members. Deliberately WITHOUT
+// can_manage_admin (an owner does not create superadmins) or home_subsite_id
+// (no cross-subsite moves) — see the guard in update().
 const UpdateSchema = z.object({
   can_manage_cartels:    z.boolean().optional(),
   can_export_cartels:    z.boolean().optional(),
@@ -67,15 +67,12 @@ export const TeamController = {
       const existing = await UserModel.findByEmail(email);
       if (existing) return res.status(409).json({ error: 'Email déjà utilisé' });
 
-      // Permissions par défaut pour un nouveau membre d'équipe :
-      // contributor pouvant créer des cartels. Le reste se configure ensuite via PATCH.
-      // Un owner ne peut PAS créer un superadmin ; seul le superadmin peut promouvoir.
       const user = await UserModel.create({
         email,
         password,
         role:                  'contributor',
-        // Défaut : peut gérer les cartels de son sous-site. Le reste se règle
-        // ensuite via les toggles. Un owner ne crée jamais de superadmin.
+        // Default: may manage the cartels of their subsite. The rest is set
+        // later with the toggles. An owner never creates a superadmin.
         can_manage_cartels:    true,
         can_export_cartels:    false,
         can_export_translated: false,
@@ -104,11 +101,11 @@ export const TeamController = {
 
       const target = await UserModel.findById(req.params.id);
       if (!target) return res.status(404).json({ error: 'Utilisateur introuvable' });
-      // Ne pas divulguer l'existence d'utilisateurs hors tenant
+      // Do not disclose that users outside the tenant exist
       if (target.home_subsite_id !== req.tenant.id) {
         return res.status(404).json({ error: 'Utilisateur introuvable' });
       }
-      // Un owner ne touche pas à un superadmin
+      // An owner does not touch a superadmin
       if (target.can_manage_admin && !req.user.can_manage_admin) {
         return res.status(403).json({ error: 'Non autorisé à modifier un superadmin' });
       }
@@ -132,7 +129,7 @@ export const TeamController = {
     }
   },
 
-  /** PATCH /api/s/:slug/users/:id/password — owner/superadmin réinitialise le mot de passe d'un membre du sous-site. */
+  /** PATCH /api/s/:slug/users/:id/password — owner/superadmin resets the password of a subsite member. */
   async setPassword(req, res) {
     try {
       if (!isAllowed(req)) return res.status(403).json({ error: 'Non autorisé' });

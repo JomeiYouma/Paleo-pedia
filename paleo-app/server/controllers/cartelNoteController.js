@@ -1,16 +1,15 @@
 /**
- * cartelNoteController.js — Notes admin internes par cartel.
+ * cartelNoteController.js — Internal admin notes per cartel.
  *
- * Règle d'accès : tout utilisateur authentifié qui a accès au cartel (via le
- * scope habituel main/main_feed/sous-site) peut lire, créer et supprimer
- * n'importe quelle note de ce cartel. Pas de notion de "propriétaire de la
- * note" — on est entre admins de confiance.
+ * Access rule: any authenticated user with access to the cartel (through
+ * the usual main/main_feed/subsite scope) can read, create and delete any
+ * note on that cartel. There is no "note owner" — admins trust each other.
  */
 import { CartelModel }     from '../models/Cartel.js';
 import { CartelNoteModel } from '../models/CartelNote.js';
 import { dispatchEvent }   from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 const MAX_NOTE_LENGTH = 5000;
@@ -19,7 +18,7 @@ function resolveSubsiteFilter(req) {
   if (req.tenant) return { id: req.tenant.id };
   if (req.user?.can_manage_admin) return 'none';
   if (req.user?.home_subsite_id) return { id: req.user.home_subsite_id };
-  return null; // pas d'admin → pas d'accès
+  return null; // not an admin → no access
 }
 
 function cartelInScope(cartel, filter) {

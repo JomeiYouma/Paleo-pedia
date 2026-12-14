@@ -1,9 +1,9 @@
 /**
  * translateController.js
- * POST /api/translate       — Traduit un cartel FR↔EN via OpenAI ou DeepL.
- * POST /api/translate/bulk  — Traduit une sélection de cartels vers une langue
- *                             arbitraire (frise traduite). OpenAI uniquement.
- * Routes admin (token requis).
+ * POST /api/translate       — Translates a cartel FR↔EN with OpenAI or DeepL.
+ * POST /api/translate/bulk  — Translates a selection of cartels into any
+ *                             language (translated timeline). OpenAI only.
+ * Admin routes (token required).
  */
 
 import { translateCartel, translateCartelToLanguage, translateLabelsAndCategories, translateFields } from '../services/translationService.js';
@@ -13,10 +13,10 @@ import { resolveCartelExportScope, cartelMatchesExportScope } from '../middlewar
 export const TranslateController = {
   /**
    * POST /api/translate/fields
-   * Endpoint générique pour traduire un set de champs FR↔EN, utilisé par le
-   * gestionnaire de contenu (team, press, prestations, shop).
-   * Body : { fields: { key: text, ... }, target: 'en' | 'fr' }
-   * Renvoie : { key: translated, ... }
+   * Generic endpoint translating a set of FR↔EN fields, used by the content
+   * manager (team, press, prestations, shop).
+   * Body: { fields: { key: text, ... }, target: 'en' | 'fr' }
+   * Returns: { key: translated, ... }
    */
   async translateFields(req, res) {
     try {
@@ -46,7 +46,7 @@ export const TranslateController = {
       );
       res.json(translations);
     } catch (err) {
-      // Ne pas planter l'app si la clé est manquante : retourner un 503 clair
+      // Do not crash the app when the key is missing: answer a clear 503
       const status = err.message.includes('Clé API non configurée') ? 503 : 500;
       res.status(status).json({ error: err.message });
     }
@@ -55,8 +55,8 @@ export const TranslateController = {
   /**
    * POST /api/translate/bulk
    * Body: { ids: string[], sourceLang: 'fr'|'en', targetLanguage: string }
-   * Renvoie : { translations: [{ id, titre, description, location }] }
-   * L'ordre suit l'ordre des ids reçus. Les ids inconnus sont ignorés.
+   * Returns: { translations: [{ id, titre, description, location }] }
+   * Order follows the order of the received ids. Unknown ids are ignored.
    */
   async bulkTranslate(req, res) {
     try {
@@ -69,23 +69,23 @@ export const TranslateController = {
       }
       const normalizedSource = sourceLang === 'en' ? 'en' : 'fr';
 
-      // Charger les cartels une seule fois, EN RESTANT dans le périmètre du
-      // compte (modèle v33) : on écarte silencieusement les ids hors périmètre
-      // pour ne pas exposer les cartels d'un autre sous-site.
+      // Load the cartels once, STAYING within the account's perimeter
+      // (v33 model): out-of-perimeter ids are silently dropped so another
+      // subsite's cartels are not exposed.
       const scope = resolveCartelExportScope(req);
       const cartels = (await Promise.all(ids.map(id => CartelModel.findById(id))))
         .filter(Boolean)
         .filter(c => cartelMatchesExportScope(c, scope));
 
-      // Traduire en parallèle limité (5 à la fois pour éviter de saturer l'API)
+      // Translate with limited parallelism (5 at a time so the API is not saturated)
       const translations = [];
       const concurrency = 5;
       for (let i = 0; i < cartels.length; i += concurrency) {
         const slice = cartels.slice(i, i + concurrency);
         const results = await Promise.all(slice.map(async (c) => {
-          // Si la langue source est EN, on lit les champs _en, sinon les champs FR.
-          // `annee` n'a pas de variante _en (un seul champ DB) — OpenAI gère
-          // la conversion roman/arabe + "siècle/century" → langue cible.
+          // If the source language is EN, read the _en fields, otherwise the FR ones.
+          // `annee` has no _en variant (single database field) — OpenAI handles
+          // roman/arabic numerals + "siècle/century" → target language.
           const fields = normalizedSource === 'en'
             ? {
                 titre:       c.titre_en       || c.titre       || '',
@@ -108,9 +108,9 @@ export const TranslateController = {
         translations.push(...results);
       }
 
-      // Libellés UI + catégories uniques traduits en un seul appel supplémentaire,
-      // pour que generatePdf puisse afficher "Exhumé par", "Catégories", noms de
-      // catégories, etc. dans la langue cible.
+      // UI labels + unique categories translated in one extra call, so
+      // generatePdf can show "Exhumé par", "Catégories", category names,
+      // etc. in the target language.
       const sourceLabels = normalizedSource === 'en'
         ? { moreText: 'Read more', exhumeText: 'Exhumed by', catText: 'Categories', creditText: 'Image source', unknownText: 'Unknown' }
         : { moreText: 'Pour aller plus loin', exhumeText: 'Exhumé par', catText: 'Catégories', creditText: 'Source image', unknownText: 'Inconnu' };
@@ -135,9 +135,9 @@ export const TranslateController = {
           if (localized.categories[i]) categoryMap[src] = localized.categories[i];
         });
       } catch (e) {
-        // Si la traduction des libellés échoue, on n'empêche pas l'export :
-        // on retombe sur les libellés source.
-        console.warn('[translate.bulk] échec libellés/catégories, fallback source:', e.message);
+        // If label translation fails, the export still goes ahead with the
+        // source labels.
+        console.warn('[translate.bulk] label/category translation failed, using source:', e.message);
       }
 
       res.json({ translations, labels, categoryMap });

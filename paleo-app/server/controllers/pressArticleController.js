@@ -1,14 +1,14 @@
 /**
  * pressArticleController.js
- * CRUD des articles de presse affichés sur la page publique /presse.
- * Lecture publique (filtrée à is_published=1 pour les non-admins,
- * tout visible pour les admins via optionalAuth).
- * Écriture : superadmin (requireAdmin dans les routes).
+ * CRUD for the press articles shown on the public /presse page.
+ * Public reads (filtered to is_published=1 for non-admins; admins see
+ * everything through optionalAuth).
+ * Writes: superadmin (requireAdmin on the routes).
  */
 import { PressArticleModel } from '../models/PressArticle.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 export const PressArticleController = {

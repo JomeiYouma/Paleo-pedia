@@ -1,8 +1,8 @@
 /**
  * run_migration.js
- * Applique un fichier SQL sur la base configurée dans .env via mysql2.
+ * Applies a SQL file to the database configured in .env, through mysql2.
  *
- * Usage : node server/scripts/run_migration.js server/migration_v8_event_logs.sql
+ * Usage: node server/scripts/run_migration.js server/migration_v37_subsite_visibility.sql
  */
 
 import fs from 'fs';
@@ -12,12 +12,12 @@ import mysql from 'mysql2/promise';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('Usage : node server/scripts/run_migration.js <chemin.sql>');
+  console.error('Usage: node server/scripts/run_migration.js <file.sql>');
   process.exit(1);
 }
 const abs = path.resolve(process.cwd(), file);
 if (!fs.existsSync(abs)) {
-  console.error(`Fichier introuvable : ${abs}`);
+  console.error(`File not found: ${abs}`);
   process.exit(1);
 }
 
@@ -37,11 +37,11 @@ const conn = await mysql.createConnection(
 );
 
 try {
-  console.log(`▶ Application de ${path.basename(abs)}...`);
+  console.log(`▶ Applying ${path.basename(abs)}...`);
   await conn.query(sql);
-  console.log('✓ Migration appliquée.');
+  console.log('✓ Migration applied.');
 } catch (err) {
-  console.error('✗ Échec migration :', err.message);
+  console.error('✗ Migration failed:', err.message);
   process.exitCode = 1;
 } finally {
   await conn.end();

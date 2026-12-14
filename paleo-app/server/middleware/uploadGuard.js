@@ -1,13 +1,13 @@
 /**
- * uploadGuard — Rate limit per IP pour les uploads d'image anonymes.
+ * uploadGuard — per-IP rate limit for anonymous image uploads.
  *
- * Les utilisateurs authentifiés ne sont pas limités (la création de cartel est
- * elle-même gated côté permissions). Les visiteurs anonymes sont limités à
- * MAX_ANON_UPLOADS_PER_WINDOW uploads sur une fenêtre glissante de WINDOW_MS.
+ * Authenticated users are not limited (cartel creation is itself gated by
+ * permissions). Anonymous visitors are limited to
+ * MAX_ANON_UPLOADS_PER_WINDOW uploads over a sliding window of WINDOW_MS.
  *
- * Implémentation en mémoire : Map { ip → { count, windowStart } }. Redémarrage
- * du serveur = reset. Pour un hébergement mono-instance comme o2switch c'est
- * suffisant — sur du multi-instance il faudrait un store partagé (Redis).
+ * In-memory implementation: Map { ip → { count, windowStart } }. A server
+ * restart resets it. Enough for single-instance hosting — a multi-instance
+ * setup would need a shared store (Redis).
  */
 
 const WINDOW_MS = 60 * 60 * 1000; // 1 heure
@@ -15,7 +15,7 @@ const MAX_ANON_UPLOADS_PER_WINDOW = 20;
 
 const uploadsByIp = new Map();
 
-// Nettoyage lazy : toutes les 100 requêtes, on purge les entrées expirées
+// Lazy cleanup: every 100 requests, expired entries are purged
 let tickSinceCleanup = 0;
 function maybeCleanup(now) {
   if (++tickSinceCleanup < 100) return;
@@ -26,7 +26,7 @@ function maybeCleanup(now) {
 }
 
 export function uploadGuard(req, res, next) {
-  // Bypass pour utilisateurs authentifiés
+  // Authenticated users bypass the limit
   if (req.user) return next();
 
   const ip = req.ip || 'unknown';
