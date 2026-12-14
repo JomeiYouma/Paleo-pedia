@@ -1,64 +1,64 @@
-# Modèle de permissions (v33)
+# Permission model (v33)
 
-> Source de vérité du modèle d'autorisation de l'app paléo. Mis en place par
-> `migration_v33_permissions_v2.sql`. Voir aussi `server/middleware/auth.js`.
+> Source of truth for the Paléo app authorisation model. Introduced by
+> `migration_v33_permissions_v2.sql`. See also `server/middleware/auth.js`.
 
-## Principe
+## Principle
 
-Un compte = un `role` (libellé, **sans effet** sur l'autorisation) + des **capacités**
-booléennes + un `home_subsite_id` (le **périmètre** du compte : `NULL` = site principal,
-sinon un sous-site).
+An account = a `role` (a label, with **no effect** on authorisation) + boolean
+**capabilities** + a `home_subsite_id` (the account's **perimeter**: `NULL` = main site,
+otherwise a subsite).
 
-Toutes les capacités sont **scopées au périmètre du compte**. Le **superadmin**
-(`can_manage_admin`) et l'**owner** (`can_manage_team`) disposent **implicitement** de
-toutes les capacités dans leur périmètre — ce n'est pas un flag stocké mais la logique
-des gardes (`auth.js`).
+Every capability is **scoped to the account's perimeter**. The **superadmin**
+(`can_manage_admin`) and the **owner** (`can_manage_team`) **implicitly** hold every
+capability within their perimeter — this is not a stored flag but the logic of the
+guards (`auth.js`).
 
-Les permissions sont portées par le **JWT** : un changement de droits prend effet à la
-**prochaine connexion**.
+Permissions travel in the **JWT**: a change of rights takes effect at the
+**next login**.
 
-## Les capacités
+## Capabilities
 
-| Colonne | Libellé UI | Autorise | Périmètre |
+| Column | UI label | Allows | Perimeter |
 |---|---|---|---|
-| `can_manage_cartels` | Gérer les cartels | créer / éditer / brouillon / archive / **publier** + auto-traduire l'autre langue | cartels du périmètre |
-| `can_export_cartels` | Exporter (langues du site) | exporter une sélection (PDF / images / archive) dans les langues déjà saisies | cartels du périmètre |
-| `can_export_translated` | Exporter (autre langue) | export traduit à la volée vers une langue cible (frise traduite). **Inclut** `can_export_cartels` | cartels du périmètre |
-| `can_manage_content` | Gérer les contenus | contenus hors cartels : partenaires, équipe « à propos » ; **au niveau principal** aussi presse, missions, prestations, boutique | contenus du périmètre |
-| `can_manage_admin` | Administration générale | comptes, réglages, sous-sites (CRUD), **modération des soumissions**, logs/emails, import | global |
-| `can_manage_team` | Owner / admin de sous-site | gérer les comptes & la config de son sous-site ; accorder les capacités à ses membres ; dispose implicitement des 4 capacités sur son sous-site | son sous-site |
+| `can_manage_cartels` | Gérer les cartels | create / edit / draft / archive / **publish** + auto-translate into the other language | cartels in the perimeter |
+| `can_export_cartels` | Exporter (langues du site) | export a selection (PDF / images / archive) in the languages already entered | cartels in the perimeter |
+| `can_export_translated` | Exporter (autre langue) | on-the-fly translated export into a target language (translated timeline). **Includes** `can_export_cartels` | cartels in the perimeter |
+| `can_manage_content` | Gérer les contenus | non-cartel content: partners, "about" team; **at main-site level** also press, missions, prestations, shop | content in the perimeter |
+| `can_manage_admin` | Administration générale | accounts, settings, subsites (CRUD), **submission moderation**, logs/emails, import | global |
+| `can_manage_team` | Owner / admin de sous-site | manage the accounts and configuration of their subsite; grant capabilities to its members; implicitly holds the 4 capabilities on their subsite | their subsite |
 
-### Champs structurels
-- `home_subsite_id` — périmètre du compte (`NULL` = principal). Combiné à `can_manage_team` = owner de ce sous-site.
-- `role` — `contributor`/`editor`/`admin`/`superadmin` : **purement cosmétique**, aucun garde ne le lit.
+### Structural fields
+- `home_subsite_id` — the account's perimeter (`NULL` = main site). Combined with `can_manage_team` = owner of that subsite.
+- `role` — `contributor`/`editor`/`admin`/`superadmin`: **purely cosmetic**, no guard reads it.
 
-## Règle des gardes (serveur)
+## Guard rules (server)
 
-- **Capacité** (`requireManageCartels`, `requireExport`, `requireExportTranslated`,
-  `requireTranslateFields`) : passe si `can_manage_admin` **ou** `can_manage_team` **ou**
-  la capacité explicite. Le **périmètre exact** (quels cartels / contenus) est ensuite
-  borné dans le contrôleur via `home_subsite_id`.
-- **Contenu principal** (`requireManageContentMain`) : superadmin **ou** compte rattaché
-  au principal (`home_subsite_id` NULL) avec `can_manage_content`. Un owner de sous-site
-  n'y a **pas** accès (son périmètre est son sous-site ; il gère ses contenus via les
-  routes scopées `/s/:slug/*`).
-- **Administration** (`requireAdmin`) : `can_manage_admin` strict.
-- **Export scopé** : `/export`, `/export/image-check`, `/translate/bulk` ne renvoient que
-  les cartels du périmètre du compte (`resolveCartelExportScope` / `cartelMatchesExportScope`
-  dans `middleware/tenant.js`). Les ids hors périmètre sont silencieusement écartés.
+- **Capability** (`requireManageCartels`, `requireExport`, `requireExportTranslated`,
+  `requireTranslateFields`): passes if `can_manage_admin` **or** `can_manage_team` **or**
+  the explicit capability. The **exact perimeter** (which cartels / content) is then
+  bounded in the controller using `home_subsite_id`.
+- **Main-site content** (`requireManageContentMain`): superadmin **or** an account attached
+  to the main site (`home_subsite_id` NULL) with `can_manage_content`. A subsite owner has
+  **no** access (their perimeter is their subsite; they manage its content through the
+  scoped `/s/:slug/*` routes).
+- **Administration** (`requireAdmin`): strictly `can_manage_admin`.
+- **Scoped export**: `/export`, `/export/image-check`, `/translate/bulk` only return the
+  cartels in the account's perimeter (`resolveCartelExportScope` / `cartelMatchesExportScope`
+  in `middleware/tenant.js`). Ids outside the perimeter are silently dropped.
 
-## Visiteurs non connectés
-La création de cartel reste ouverte aux anonymes : leur soumission part toujours en
-`pending_review` (modération). C'est le « niveau contributeur » — inutile d'avoir un
-compte connecté non-publieur.
+## Anonymous visitors
+Cartel creation stays open to anonymous visitors: their submission always goes to
+`pending_review` (moderation). This is the "contributor level" — there is no point in a
+logged-in account that cannot publish.
 
-## Migration depuis l'ancien modèle
-`migration_v33` ajoute les 4 nouvelles colonnes et **backfille** depuis les anciennes :
-`can_manage_cartels = (can_create_cartel OR can_publish_cartel)` ;
-`can_export_cartels = can_export_translated = can_export_cartel`. Les superadmins/owners
-héritent des capacités via les gardes (pas de backfill). Les anciennes colonnes
+## Migration from the previous model
+`migration_v33` adds the 4 new columns and **backfills** them from the old ones:
+`can_manage_cartels = (can_create_cartel OR can_publish_cartel)`;
+`can_export_cartels = can_export_translated = can_export_cartel`. Superadmins/owners
+inherit capabilities through the guards (no backfill). The old columns
 (`can_create_cartel`, `can_publish_cartel`, `can_create_subsite`, `can_export_cartel`)
-restent en base, ignorées, jusqu'à leur suppression par un futur `v34` (rollback safe).
+stay in the database, ignored, until a future migration drops them (rollback safe).
 
-Un **shim de compatibilité** dans `auth.js` dérive les capacités v33 des anciens claims
-si un token émis avant le déploiement est encore valide → pas de session cassée.
+A **compatibility shim** in `auth.js` derives the v33 capabilities from the old claims
+when a token issued before the deployment is still valid → no broken sessions.

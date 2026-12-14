@@ -1,100 +1,80 @@
-# paleo-energetique API
+# paleo-app — server
 
-API REST + JWT pour l'application d'exposition.
+REST API (Express 4, ES modules) and static file server for the Paléo application. In
+production the same process also serves the Vite build (`../dist`) for every domain.
 
 ## Stack
-- **Node.js** (ESM) + Express
-- **PostgreSQL** (Supabase, Neon, Railway…)
-- **JWT** pour l'authentification
-- Pas d'ORM — SQL direct via `pg`
 
-## Démarrage rapide
+- **Node.js** (ESM) + Express 4
+- **MySQL / MariaDB** through `mysql2` (connection pool in `lib/db.js`); no ORM, plain SQL in `models/`
+- **JWT** authentication (`lib/jwt.js`); permissions are carried in the token (see [`../docs/PERMISSIONS.md`](../docs/PERMISSIONS.md))
+- multer for uploads, nodemailer for emails, OpenAI / DeepL for machine translation
+
+## Running
+
+The server is started from `paleo-app/` (it reads `paleo-app/.env` through `dotenv`):
 
 ```bash
-# 1. Installer les dépendances
-npm install
-
-# 2. Configurer l'environnement
-cp .env.example .env
-# → éditer .env avec votre DATABASE_URL et JWT_SECRET
-
-# 3. Initialiser la base de données
-# Dans Supabase > SQL Editor (ou psql) :
-# → coller et exécuter sql/schema.sql
-
-# 4. Lancer en développement
-npm run dev
+cd paleo-app
+npm run dev:backend    # node --watch server/server.js, port 3001 by default
+npm start              # production mode (NODE_ENV=production), also serves dist/
 ```
 
-## Routes
+Database bootstrap, environment variables and the overall layout are described in
+[`../README.md`](../README.md).
 
-### Auth
-| Méthode | Route | Auth | Description |
-|---------|-------|------|-------------|
-| POST | `/api/auth/register` | — | Créer un compte |
-| POST | `/api/auth/login` | — | Connexion → retourne JWT |
-| GET | `/api/auth/me` | ✓ | Profil courant |
+## Layout
 
-### Cartels
-| Méthode | Route | Permission | Description |
-|---------|-------|-----------|-------------|
-| GET | `/api/cartels` | — | Liste (filtres: status, visible, category, search) |
-| GET | `/api/cartels/:id` | — | Détail avec catégories |
-| POST | `/api/cartels` | — (anonyme → pending_review ; publier exige can_manage_cartels) | Créer (draft par défaut) |
-| PATCH | `/api/cartels/:id` | can_manage_cartels (ou créateur / owner) | Modifier |
-| PATCH | `/api/cartels/:id/status` | can_manage_cartels (pour published) | Changer le statut |
-| DELETE | `/api/cartels/:id` | créateur, can_manage_cartels ou owner | Supprimer |
+| Path | Content |
+|---|---|
+| `server.js` | Entry point: security headers, host-based dispatch (legacy 301/410 redirects, per-domain robots/sitemap, Open Graph injection), `/api` mount, `/api/images` static uploads, `/ARVR_musee` AR files, SPA fallback |
+| `routes/index.js` | Every API route and the guards applied to it |
+| `controllers/` | One controller per resource |
+| `models/` | SQL access per table |
+| `middleware/` | `auth.js` (authentication + capability guards), `tenant.js` (subsite perimeter), `loginGuard.js` / `uploadGuard.js` / `submissionGuard.js` (in-memory rate limits) |
+| `lib/` | `db.js`, `jwt.js`, `socialMeta.js` (Open Graph), `subsiteVisibility.js` |
+| `services/` | `mailer.js`, `eventDispatcher.js`, `emailTemplates.js`, `translationService.js`, `clickDigest.js` |
+| `schema_mysql.sql`, `migration_vNN_*.sql` | Canonical schema (v2 → v15) and later idempotent migrations |
+| `scripts/` | CLI helpers, see below |
+| `uploads/` | Legacy upload folder, still served under `/api/images` as a fallback; new uploads go to `UPLOADS_DIR` |
 
-> Modèle de permissions complet : voir [`docs/PERMISSIONS.md`](../docs/PERMISSIONS.md) (v33).
+## API overview
 
-**Statuts disponibles** : `draft` → `pending_review` → `published` → `archived`
+All routes are prefixed with `/api`. Guards: `authenticate` (valid JWT required),
+`optionalAuth` (anonymous allowed, token read if present), `requireAdmin`
+(`can_manage_admin`), and capability guards (`requireManageCartels`, `requireExport`,
+`requireExportTranslated`, `requireTranslateFields`, `requireManageContentMain`).
+The authoritative list is `routes/index.js`.
 
-### Catégories
-| Méthode | Route | Permission |
-|---------|-------|-----------|
-| GET | `/api/categories` | — |
-| POST/PATCH/DELETE | `/api/categories` | can_manage_admin |
+| Area | Routes |
+|---|---|
+| Auth | `POST /auth/login`, `POST /auth/register` (disabled unless `ALLOW_PUBLIC_REGISTRATION=true`), `GET /auth/me`, `POST /auth/change-password` |
+| Cartels | `GET/POST /cartels`, `GET/PATCH/DELETE /cartels/:id`, `PATCH /cartels/:id/status`, `GET /cartels/stats`, `/cartels/:id/notes` |
+| Moderation | `GET /submissions`, `POST /submissions/:id/approve`, `POST /submissions/:id/reject` |
+| Subsites | `GET/POST /subsites`, `GET/PATCH/DELETE /subsites/:slug`; scoped routes under `/s/:slug/*` (cartels, submit/withdraw to the main timeline, users, team members) |
+| Taxonomy | `/categories`, `/workshops` (+ `/workshops/:id/cartels`) |
+| Content | `/partners`, `/team-members`, `/press-articles`, `/missions`, `/prestations`, `/shop-items` (+ public `POST /shop-items/:id/checkout-click` beacon) |
+| Public forms | `POST /contact-messages`, `POST /mission-applications`, `POST /newsletter/subscribe` |
+| Admin | `/users`, `/settings`, `/logs` (event log, email config, click digest), `POST /import` (ZIP) |
+| Tools | `POST /upload`, `POST /translate`, `/translate/bulk`, `/translate/fields`, `GET /export`, `GET /export/image-check` |
 
-### Utilisateurs
-| Méthode | Route | Permission |
-|---------|-------|-----------|
-| GET/PATCH/DELETE | `/api/users` | can_manage_admin |
+Cartel statuses: `draft` → `pending_review` → `published` → `archived`.
 
-## Client JS (React)
+## Scripts
 
-```js
-import api from './src/client.js'
+Run from `paleo-app/`; all of them read `.env`.
 
-// Connexion
-await api.auth.login('user@example.com', 'motdepasse')
+| Script | Purpose |
+|---|---|
+| `node server/scripts/run_migration.js <file.sql>` | Apply a SQL file to the configured database |
+| `node server/scripts/seed_admin.js` | Create the first superadmin (`SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`; mandatory in production) |
+| `node server/scripts/seed-content.js` | Import `../seed-content/` (team, press, prestations, shop) and copy its images to `UPLOADS_DIR` |
+| `node server/scripts/test_smtp.js <to>` | Check SMTP settings and send a test email |
+| `node server/scripts/preview_emails.js [--send <to>]` | Render the dedicated email templates |
+| `node server/scripts/send_click_digest.js [--hours=24] [--to=email]` | Send the shop click digest by hand |
+| `node server/scripts/verify_event_tables.js` | Check the event log tables and their seed |
+| `node server/scripts/smoke_event_dispatcher.js` | Smoke-test the event dispatcher (insert, read back, clean up) |
+| `node server/scripts/generate_sql.js` | Legacy: convert the v1 JSON exports into SQL inserts |
 
-// Créer un cartel (brouillon)
-const cartel = await api.cartels.create({
-  titre: 'Les éoliennes de Nashtifan',
-  titre_en: 'Iranian Wind Turbines in Nashtifan',
-  annee: '900 av JC',
-  description: '...',
-  location: 'Nashtifan',
-  lat: 34.4337222,
-  lng: 60.1777943,
-  category_ids: ['eolien', 'agriculture'],
-})
-
-// Soumettre pour relecture
-await api.cartels.submitForReview(cartel.id)
-
-// Publier (nécessite can_manage_cartels)
-await api.cartels.publish(cartel.id)
-
-// Filtrer les cartels publiés d'une catégorie
-const results = await api.cartels.getAll({ status: 'published', category: 'eolien' })
-```
-
-## Roles et permissions
-
-| Role | can_create | can_publish | can_manage_admin |
-|------|-----------|-------------|-----------------|
-| contributor | ✓ | — | — |
-| editor | ✓ | ✓ | — |
-| admin | ✓ | ✓ | ✓ |
-| superadmin | ✓ | ✓ | ✓ |
+`../scripts/integration-test.mjs` exercises the multi-tenant API against a running local
+server (`http://localhost:3001`) with a local superadmin account.
