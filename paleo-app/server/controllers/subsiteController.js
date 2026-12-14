@@ -1,13 +1,12 @@
 /**
  * subsiteController.js
- * CRUD sous-sites + gestion des partenaires associés.
+ * Subsite CRUD + management of the associated partners.
  *
- * Création/suppression : réservées au superadmin (requireAdmin sur la route).
- * Modification : superadmin OU owner du subsite (can_manage_team +
- *   home_subsite_id === subsite.id). L'owner ne peut éditer qu'un
- *   sous-ensemble de champs (content de la page d'accueil, couleur,
- *   partenaires) — la source (catégorie/atelier) et le slug restent
- *   verrouillés.
+ * Create/delete: superadmin only (requireAdmin on the route).
+ * Update: superadmin OR subsite owner (can_manage_team +
+ *   home_subsite_id === subsite.id). The owner can only edit a subset of
+ *   fields (home page content, colour, partners) — the source
+ *   (category/workshop) and the slug stay locked.
  */
 import { SubsiteModel } from '../models/Subsite.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
@@ -23,8 +22,8 @@ export const SubsiteController = {
 
   async getAll(req, res) {
     try {
-      // Les sous-sites réservés aux admins n'apparaissent qu'à qui y a accès
-      // (route en optionalAuth). Le tri listé / non listé est fait côté front.
+      // Admin-only subsites are only shown to those with access
+      // (optionalAuth route). Listed / unlisted sorting happens in the front end.
       const list = await SubsiteModel.findAll();
       res.json(list.filter(s => canSeeSubsite(req.user, s)));
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -47,7 +46,7 @@ export const SubsiteController = {
       if (invalidVisibility(visibility)) {
         return res.status(400).json({ error: `visibility doit valoir ${SUBSITE_VISIBILITIES.join(', ')}.` });
       }
-      // Source = exactement un des deux. On rejette les deux cas dégénérés.
+      // Source = exactly one of the two. Both degenerate cases are rejected.
       const hasCategory = !!category_id;
       const hasWorkshop = !!workshop_id;
       if (hasCategory === hasWorkshop) {
@@ -86,7 +85,7 @@ export const SubsiteController = {
       const subsite = await SubsiteModel.findBySlug(req.params.slug);
       if (!subsite) return res.status(404).json({ error: 'Sous-site introuvable' });
 
-      // Permissions : superadmin = tout ; owner du subsite courant = sous-ensemble.
+      // Permissions: superadmin = everything; owner of the current subsite = subset.
       const isSuperadmin = !!req.user?.can_manage_admin;
       const isOwnerOfThis = !!req.user?.can_manage_team
         && req.user?.home_subsite_id === subsite.id;
@@ -100,8 +99,8 @@ export const SubsiteController = {
         return res.status(400).json({ error: `visibility doit valoir ${SUBSITE_VISIBILITIES.join(', ')}.` });
       }
       const updated = await SubsiteModel.update(req.params.slug, data, allowed);
-      // Les partenaires sont éditables par superadmin ET owner (cohérent
-      // avec « gérer le contenu de la page d'accueil »).
+      // Partners are editable by the superadmin AND the owner (consistent
+      // with "manage the home page content").
       if (partner_ids !== undefined || primary_partner_ids !== undefined) {
         await SubsiteModel.setPartners(subsite.id, {
           partnerIds: Array.isArray(partner_ids) ? partner_ids : [],

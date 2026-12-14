@@ -41,22 +41,21 @@ router.get ('/auth/me',       authenticate, AuthController.me);
 router.post('/auth/change-password', authenticate, AuthController.changePassword);
 
 // ── Cartels ──────────────────────────────────────────────────
-// GET public : sans auth → ne voit que published+visible
-// GET admin  : avec token → voit tout (géré dans le contrôleur)
-// Auth optionnelle : admin voit tout, visiteur ne voit que published
+// Public GET: no auth → only sees published+visible
+// Admin GET : with a token → sees everything (handled in the controller)
 router.get   ('/cartels', optionalAuth, CartelController.getAll);
-// /cartels/stats DOIT précéder /cartels/:id sinon "stats" serait matché comme un id
+// /cartels/stats MUST come before /cartels/:id, otherwise "stats" would match as an id
 router.get   ('/cartels/stats',      authenticate, CartelController.getStats);
 router.get   ('/cartels/:id',        optionalAuth, CartelController.getOne);
 
-// POST : auth optionnelle + guard de soumission anonyme
+// POST: optional auth + anonymous submission guard
 router.post  ('/cartels', optionalAuth, submissionGuard, CartelController.create);
 
 router.patch ('/cartels/:id',        authenticate, CartelController.update);
 router.patch ('/cartels/:id/status', authenticate, CartelController.setStatus);
 router.delete('/cartels/:id',        authenticate, CartelController.delete);
 
-// Notes admin internes (auth requise, scope = admin du cartel)
+// Internal admin notes (auth required, scope = admins of the cartel)
 router.get   ('/cartels/:id/notes',           authenticate, CartelNoteController.list);
 router.post  ('/cartels/:id/notes',           authenticate, CartelNoteController.create);
 router.delete('/cartels/:id/notes/:noteId',   authenticate, CartelNoteController.remove);
@@ -91,18 +90,18 @@ router.patch ('/users/:id',          authenticate, requireAdmin, UserController.
 router.patch ('/users/:id/password', authenticate, requireAdmin, UserController.setPassword);
 router.delete('/users/:id',          authenticate, requireAdmin, UserController.delete);
 
-// ── Upload image ─────────────────────────────────────────────
-// optionalAuth : autorise les visiteurs anonymes (pour la soumission publique
-// de cartels avec image, côté site principal et côté /site/:slug). Multer
-// borne déjà la taille et le type (20 Mo, images uniquement), uploadGuard
-// ajoute un rate-limit par IP pour les visiteurs anonymes.
+// ── Image upload ─────────────────────────────────────────────
+// optionalAuth: lets anonymous visitors upload (public cartel submission
+// with an image, on the main site and on /site/:slug). Multer already bounds
+// size and type (20 MB, images only); uploadGuard adds a per-IP rate limit
+// for anonymous visitors.
 router.post('/upload', optionalAuth, uploadGuard, upload.single('image'), UploadController.uploadImage);
 
-// ── Traduction ───────────────────────────────────────────────
-// /translate        : auto-traduction d'un cartel → capacité « gérer les cartels ».
-// /translate/fields : traduction de champs → éditeur de cartels OU de contenus.
-// /translate/bulk   : frise traduite (langue arbitraire) → capacité « exporter (autre langue) ».
-// Toutes scopées au périmètre du compte côté contrôleur.
+// ── Translation ──────────────────────────────────────────────
+// /translate        : auto-translation of a cartel → "manage cartels" capability.
+// /translate/fields : field translation → cartel OR content editor.
+// /translate/bulk   : translated timeline (any language) → "export (other language)" capability.
+// All scoped to the account's perimeter in the controller.
 router.post('/translate',        authenticate, requireManageCartels,    TranslateController.translate);
 router.post('/translate/bulk',   authenticate, requireExportTranslated, TranslateController.bulkTranslate);
 router.post('/translate/fields', authenticate, requireTranslateFields,  TranslateController.translateFields);
@@ -110,23 +109,23 @@ router.post('/translate/fields', authenticate, requireTranslateFields,  Translat
 // ── Import ZIP (admin) ───────────────────────────────────────
 router.post('/import', authenticate, requireAdmin, ImportController.middleware, ImportController.importZip);
 
-// ── Export archive (capacité export, scopée au périmètre du compte) ──
+// ── Archive export (export capability, scoped to the account's perimeter) ──
 router.get('/export/image-check', authenticate, requireExport, ExportController.imageCheck);
 router.get('/export',             authenticate, requireExport, ExportController.exportArchive);
 
-// ── Sous-sites (public GET, admin write) ─────────────────────
-// optionalAuth : un sous-site réservé aux admins (visibility = 'admin') n'est
-// renvoyé qu'à un superadmin ou à un compte rattaché (cf. lib/subsiteVisibility.js).
+// ── Subsites (public GET, admin write) ───────────────────────
+// optionalAuth: an admin-only subsite (visibility = 'admin') is only returned
+// to a superadmin or an attached account (see lib/subsiteVisibility.js).
 router.get   ('/subsites',       optionalAuth, SubsiteController.getAll);
 router.get   ('/subsites/:slug', optionalAuth, SubsiteController.getOne);
 router.post  ('/subsites',       authenticate, requireAdmin, SubsiteController.create);
-// PATCH : permission gérée dans le controller (superadmin OU owner du subsite courant).
+// PATCH: permission handled in the controller (superadmin OR owner of the current subsite).
 router.patch ('/subsites/:slug', authenticate,                SubsiteController.update);
 router.delete('/subsites/:slug', authenticate, requireAdmin, SubsiteController.remove);
 
-// ── Routes scopées par sous-site (/s/:slug/*) ────────────────
-// Lecture publique et soumission anonyme d'un sous-site donné.
-// Les admins d'un tenant peuvent aussi y éditer (protégé par requireTenantAccess).
+// ── Subsite-scoped routes (/s/:slug/*) ───────────────────────
+// Public reads and anonymous submissions for a given subsite.
+// A tenant's admins can also edit there (protected by requireTenantAccess).
 router.get   ('/s/:slug/cartels',              optionalAuth, resolveTenant, CartelController.getAll);
 router.get   ('/s/:slug/cartels/:id',          optionalAuth, resolveTenant, CartelController.getOne);
 router.post  ('/s/:slug/cartels',              optionalAuth, resolveTenant, submissionGuard, CartelController.create);
@@ -138,93 +137,93 @@ router.get   ('/s/:slug/cartels/:id/notes',         authenticate, resolveTenant,
 router.post  ('/s/:slug/cartels/:id/notes',         authenticate, resolveTenant, requireTenantAccess, CartelNoteController.create);
 router.delete('/s/:slug/cartels/:id/notes/:noteId', authenticate, resolveTenant, requireTenantAccess, CartelNoteController.remove);
 
-// Workflow de soumission au site principal (owner du sous-site)
+// Submission workflow to the main site (subsite owner)
 router.post  ('/s/:slug/cartels/:id/submit-to-main',  authenticate, resolveTenant, requireTenantAccess, CartelController.submitToMain);
 router.post  ('/s/:slug/cartels/:id/withdraw-from-main', authenticate, resolveTenant, requireTenantAccess, CartelController.withdrawFromMain);
 
-// File d'attente de validation (superadmin)
+// Review queue (superadmin)
 router.get   ('/submissions',            authenticate, requireAdmin, CartelController.listSubmissions);
 router.post  ('/submissions/:id/approve', authenticate, requireAdmin, CartelController.approveSubmission);
 router.post  ('/submissions/:id/reject',  authenticate, requireAdmin, CartelController.rejectSubmission);
 
-// Gestion d'équipe scopée (owner du sous-site OU superadmin)
+// Scoped team management (subsite owner OR superadmin)
 router.get   ('/s/:slug/users',     authenticate, resolveTenant, requireTenantAccess, TeamController.list);
 router.post  ('/s/:slug/users',     authenticate, resolveTenant, requireTenantAccess, TeamController.create);
 router.patch ('/s/:slug/users/:id', authenticate, resolveTenant, requireTenantAccess, TeamController.update);
 router.patch ('/s/:slug/users/:id/password', authenticate, resolveTenant, requireTenantAccess, TeamController.setPassword);
 router.delete('/s/:slug/users/:id', authenticate, resolveTenant, requireTenantAccess, TeamController.remove);
 
-// ── Partenaires (public GET, admin write) ────────────────────
-// optionalAuth sur GET pour que le filtre par scope (pool public vs pool+exclusifs
-// d'un tenant admin) soit calculé depuis req.user.
+// ── Partners (public GET, admin write) ───────────────────────
+// optionalAuth on GET so the scope filter (public pool vs pool + exclusives
+// of a tenant admin) is computed from req.user.
 router.get   ('/partners',       optionalAuth, PartnerController.getAll);
 router.get   ('/partners/site',  PartnerController.getSiteSelection);
 router.put   ('/partners/site',  authenticate, requireManageContentMain, PartnerController.setSiteSelection);
-// CREATE / UPDATE / DELETE : le superadmin passe par requireAdmin, les tenant
-// admins doivent avoir can_manage_team (contrôlé dans le contrôleur via canModifyPartner).
-// On ouvre donc aux utilisateurs authentifiés et on délègue l'authz au contrôleur.
+// CREATE / UPDATE / DELETE: the superadmin goes through requireAdmin, tenant
+// admins need can_manage_team (checked in the controller via canModifyPartner).
+// So the routes are open to authenticated users and authz is delegated to the controller.
 router.post  ('/partners',       authenticate, PartnerController.create);
 router.patch ('/partners/:id',   authenticate, PartnerController.update);
 router.delete('/partners/:id',   authenticate, PartnerController.remove);
 
-// ── Membres d'équipe (page publique « À propos ») ────────────
-// GET public, write réservé au superadmin.
-// Lecture publique avec optionalAuth pour permettre au superadmin de viser
-// un autre subsite via ?subsiteId=... (la cible reste main pour les anonymes).
+// ── Team members (public "À propos" page) ────────────────────
+// Public GET, write reserved to the superadmin.
+// Public read with optionalAuth so the superadmin can target another
+// subsite with ?subsiteId=... (anonymous visitors always get main).
 router.get   ('/team-members',     optionalAuth, TeamMemberController.getAll);
 router.post  ('/team-members',     authenticate, requireManageContentMain, TeamMemberController.create);
 router.patch ('/team-members/:id', authenticate, requireManageContentMain, TeamMemberController.update);
 router.delete('/team-members/:id', authenticate, requireManageContentMain, TeamMemberController.remove);
 
-// Variantes scopées par sous-site (équipe propre à un subsite).
-// Écriture autorisée à l'owner du subsite OU au superadmin (canWrite côté controller).
+// Subsite-scoped variants (a subsite's own team).
+// Write allowed to the subsite owner OR the superadmin (canWrite in the controller).
 router.get   ('/s/:slug/team-members',     optionalAuth, resolveTenant, TeamMemberController.getAll);
 router.post  ('/s/:slug/team-members',     authenticate, resolveTenant, requireTenantAccess, TeamMemberController.create);
 router.patch ('/s/:slug/team-members/:id', authenticate, resolveTenant, requireTenantAccess, TeamMemberController.update);
 router.delete('/s/:slug/team-members/:id', authenticate, resolveTenant, requireTenantAccess, TeamMemberController.remove);
 
-// ── Articles de presse (page publique /presse) ────────────────
-// optionalAuth pour que les admins puissent voir les articles non publiés.
+// ── Press articles (public /presse page) ──────────────────────
+// optionalAuth so admins can see unpublished articles.
 router.get   ('/press-articles',     optionalAuth,                            PressArticleController.getAll);
 router.post  ('/press-articles',     authenticate, requireManageContentMain,  PressArticleController.create);
 router.patch ('/press-articles/:id', authenticate, requireManageContentMain,  PressArticleController.update);
 router.delete('/press-articles/:id', authenticate, requireManageContentMain,  PressArticleController.remove);
 
-// ── Missions (page publique /participer — appels à participation) ──
-// optionalAuth pour que les admins puissent voir les missions non publiées.
+// ── Missions (public /participer page — calls for participation) ──
+// optionalAuth so admins can see unpublished missions.
 router.get   ('/missions',     optionalAuth,                            MissionController.getAll);
 router.post  ('/missions',     authenticate, requireManageContentMain,  MissionController.create);
 router.patch ('/missions/:id', authenticate, requireManageContentMain,  MissionController.update);
 router.delete('/missions/:id', authenticate, requireManageContentMain,  MissionController.remove);
 
-// ── Candidatures aux missions (formulaire public en bas de /participer) ──
-// POST public (avec honeypot dans le contrôleur), lecture admin only.
+// ── Mission applications (public form at the bottom of /participer) ──
+// Public POST (honeypot in the controller), admin-only reads.
 router.post('/mission-applications', MissionApplicationController.create);
 router.get ('/mission-applications', authenticate, requireAdmin, MissionApplicationController.list);
 
-// ── Messages du formulaire /contact ───────────────────────────
-// POST public (avec honeypot), lecture admin only.
+// ── /contact form messages ─────────────────────────────────────
+// Public POST (with honeypot), admin-only reads.
 router.post('/contact-messages', ContactMessageController.create);
 router.get ('/contact-messages', authenticate, requireAdmin, ContactMessageController.list);
 
-// ── Inscription newsletter (relais Sendy, formulaire public) ──
-// POST public avec honeypot ; relaie vers l'API /subscribe de Sendy
-// (config via SENDY_URL + SENDY_LIST_ID). Aucune donnée stockée localement.
+// ── Newsletter sign-up (Sendy relay, public form) ─────────────
+// Public POST with a honeypot; relays to Sendy's /subscribe API
+// (configured with SENDY_URL + SENDY_LIST_ID). Nothing is stored locally.
 router.post('/newsletter/subscribe', NewsletterController.subscribe);
 
-// ── Prestations (page publique /prestations) ──────────────────
+// ── Prestations (public /prestations page) ────────────────────
 router.get   ('/prestations',     optionalAuth,                            PrestationController.getAll);
 router.post  ('/prestations',     authenticate, requireManageContentMain,  PrestationController.create);
 router.patch ('/prestations/:id', authenticate, requireManageContentMain,  PrestationController.update);
 router.delete('/prestations/:id', authenticate, requireManageContentMain,  PrestationController.remove);
 
-// ── Shop items (page publique /ouvrages, liens vers PrestaShop) ───
+// ── Shop items (public shop page, external payment links) ─────────
 router.get   ('/shop-items',     optionalAuth,                            ShopItemController.getAll);
 router.post  ('/shop-items',     authenticate, requireManageContentMain,  ShopItemController.create);
 router.patch ('/shop-items/:id', authenticate, requireManageContentMain,  ShopItemController.update);
 router.delete('/shop-items/:id', authenticate, requireManageContentMain,  ShopItemController.remove);
-// Clic sur un lien de paiement Stripe : beacon public (sans auth), journalisé
-// via l'event dispatcher (type shop_item.checkout_click, email optionnel).
+// Click on a Stripe payment link: public beacon (no auth), logged through
+// the event dispatcher (type shop_item.checkout_click, optional email).
 router.post  ('/shop-items/:id/checkout-click',                           ShopItemController.recordCheckoutClick);
 
 // ── Event logs + config emails (superadmin only) ─────────────
@@ -233,7 +232,7 @@ router.get   ('/logs/types',                 authenticate, requireAdmin, EventLo
 router.get   ('/logs/email-config',          authenticate, requireAdmin, EventLogController.listEmailConfig);
 router.patch ('/logs/email-config',           authenticate, requireAdmin, EventLogController.bulkUpdateRecipient);
 router.patch ('/logs/email-config/:type',    authenticate, requireAdmin, EventLogController.updateEmailConfig);
-// Récap quotidien des clics boutique (config dans settings, superadmin only).
+// Daily shop click digest (config in settings, superadmin only).
 router.get   ('/logs/click-digest',          authenticate, requireAdmin, EventLogController.getClickDigest);
 router.patch ('/logs/click-digest',          authenticate, requireAdmin, EventLogController.updateClickDigest);
 

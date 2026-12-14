@@ -1,361 +1,349 @@
-# Notifications par email — guide de déploiement et d'utilisation
+# Email notifications — deployment and usage guide
 
-Ce document explique le système de **journal d'événements** et de **notifications email** ajouté en v8 (migration `migration_v8_event_logs.sql`). Il couvre l'architecture, la configuration SMTP, le déploiement en prod, et l'usage côté admin.
+This document describes the **event log** and **email notification** system added in v8
+(its tables and seed now live in `schema_mysql.sql`, later types come from migrations v22,
+v23, v30 and v35). It covers the architecture, SMTP configuration, production setup, and
+the admin side.
 
 ---
 
-## 1. Vue d'ensemble
+## 1. Overview
 
-Chaque action métier importante (création / modification / suppression de cartel, utilisateur, sous-site, partenaire, catégorie, atelier) est journalisée en BDD dans la table `event_logs`. Pour chaque type d'événement, un **superadmin** peut activer l'envoi automatique d'un email vers le destinataire de son choix, via la page `Admin → Journal d'événements → Configuration emails`.
+Every significant business action (creating / updating / deleting a cartel, user, subsite, partner, category, workshop…) is logged in the database, in the `event_logs` table. For each event type, a **superadmin** can turn on an automatic email to the recipient of their choice, from `Admin → Journal d'événements → Configuration emails`.
 
-Concrètement :
+In practice:
 
 ```
-[contrôleur métier] ─→ dispatchEvent({ type, ... })
+[business controller] ─→ dispatchEvent({ type, ... })
                          │
-                         ├─→ INSERT dans event_logs       (toujours)
+                         ├─→ INSERT into event_logs        (always)
                          └─→ if event_email_config[type].enabled:
-                               sendMail(...)              (asynchrone, fire-and-forget)
+                               sendMail(...)               (asynchronous, fire-and-forget)
 ```
 
-Si le SMTP n'est pas configuré, **rien ne plante** : les événements continuent d'être journalisés, mais aucun email ne part. Un warning unique est imprimé dans la console serveur.
+If SMTP is not configured, **nothing breaks**: events are still logged, but no email is sent. A single warning is printed in the server console.
 
 ---
 
-## 2. Composants
+## 2. Components
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `migration_v8_event_logs.sql` | Crée les 2 tables et seed les types d'événements (28 à l'origine en v8 ; **30 aujourd'hui** avec les ajouts v22/v23, cf. § 5). Note : ce fichier a depuis été fusionné dans `schema_mysql.sql` (seed canonique). |
-| `models/EventLog.js` | Insertion + lecture filtrable du journal |
-| `models/EventEmailConfig.js` | Lecture/upsert de la config email par type |
-| `services/mailer.js` | Wrapper nodemailer (no-op si SMTP non configuré) |
-| `services/eventDispatcher.js` | Point d'entrée unique : `dispatchEvent({ type, req, ... })` |
-| `controllers/eventLogController.js` | Routes admin de consultation/configuration |
-| `routes/index.js` | Expose `/api/logs/*` (superadmin only) |
-| `src/pages/AdminLogs.jsx` | UI : journal + configuration emails |
+| `schema_mysql.sql` | Creates the 2 tables and seeds the event types (the original `migration_v8_event_logs.sql` has been merged into it). Later types: v22, v23, v30, v35 migrations, see § 5. |
+| `models/EventLog.js` | Insert + filtered reads of the log |
+| `models/EventEmailConfig.js` | Read/upsert of the per-type email configuration |
+| `services/mailer.js` | nodemailer wrapper (no-op when SMTP is not configured) |
+| `services/emailTemplates.js` | Dedicated email templates (see § 5.1) |
+| `services/eventDispatcher.js` | Single entry point: `dispatchEvent({ type, req, ... })` |
+| `services/clickDigest.js` | Daily shop click digest (see § 6.4) |
+| `controllers/eventLogController.js` | Admin routes for browsing/configuration |
+| `routes/index.js` | Exposes `/api/logs/*` (superadmin only) |
+| `src/pages/AdminLogs.jsx` | UI: log + email configuration |
 
 ---
 
-## 3. Variables d'environnement
+## 3. Environment variables
 
-À renseigner dans le `.env` côté serveur. **Si ces variables sont absentes, l'app fonctionne mais aucun email ne part.**
+Set them in the server-side `.env`. **When they are missing, the app works but no email is sent.**
 
 ```bash
-# Hôte SMTP
+# SMTP host
 MAIL_SMTP_HOST=mail.atelier21.org
 
-# Port (587 = STARTTLS, 465 = SSL direct)
+# Port (587 = STARTTLS, 465 = direct SSL)
 MAIL_SMTP_PORT=465
 
-# true si port 465, false si 587 (souvent)
+# true for port 465, false for 587 (usually)
 MAIL_SMTP_SECURE=true
 
-# Identifiants de la boîte qui ENVOIE
+# Credentials of the SENDING mailbox
 MAIL_SMTP_USER=hello@atelier21.org
-MAIL_SMTP_PASS=mot_de_passe_de_la_boite
+MAIL_SMTP_PASS=mailbox_password
 
-# Adresse "From" affichée dans les mails (peut différer du USER)
+# "From" address shown in emails (may differ from USER)
 MAIL_FROM="Paléo-Énergétique <hello@atelier21.org>"
 ```
 
-### 3.1 Cas o2switch (boîte cPanel)
+### 3.1 cPanel mailbox (e.g. o2switch)
 
-Si tu utilises une adresse `hello@atelier21.org` créée dans **cPanel → Email Accounts** :
+When the sending address `hello@atelier21.org` is a mailbox created in **cPanel → Email Accounts**:
 
 ```bash
-MAIL_SMTP_HOST=mail.atelier21.org   # ou le nom du serveur o2switch (cf. cPanel > Connect Devices)
+MAIL_SMTP_HOST=mail.atelier21.org   # or the host's server name (see cPanel > Connect Devices)
 MAIL_SMTP_PORT=465
 MAIL_SMTP_SECURE=true
 MAIL_SMTP_USER=hello@atelier21.org
-MAIL_SMTP_PASS=...                  # mot de passe créé dans cPanel
+MAIL_SMTP_PASS=...                  # password created in cPanel
 MAIL_FROM="Paléo-Énergétique <hello@atelier21.org>"
 ```
 
-Pour récupérer l'hôte exact : **cPanel → Email Accounts → "Connect Devices"** sur ta boîte. o2switch affiche les paramètres SMTP/IMAP exacts à utiliser.
+To get the exact host: **cPanel → Email Accounts → "Connect Devices"** on the mailbox, which shows the exact SMTP/IMAP settings.
 
-### 3.2 Cas Gmail / Google Workspace
+### 3.2 Gmail / Google Workspace
 
-Si l'équipe utilise Gmail (`hello@atelier21.org` derrière Workspace), il faut un **mot de passe d'application** (le mot de passe normal ne marche pas avec SMTP) :
+If the team uses Gmail (`hello@atelier21.org` behind Workspace), an **app password** is required (the normal password does not work with SMTP):
 
-1. Aller sur https://myaccount.google.com/apppasswords (compte concerné)
-2. Créer un mot de passe d'application "Mail" pour "Paléo"
-3. Copier les 16 caractères générés
+1. Go to https://myaccount.google.com/apppasswords (with the relevant account)
+2. Create a "Mail" app password for "Paléo"
+3. Copy the 16 generated characters
 
-Puis dans le `.env` :
+Then in `.env`:
 
 ```bash
 MAIL_SMTP_HOST=smtp.gmail.com
 MAIL_SMTP_PORT=587
 MAIL_SMTP_SECURE=false
 MAIL_SMTP_USER=hello@atelier21.org
-MAIL_SMTP_PASS=xxxx_xxxx_xxxx_xxxx   # mot de passe d'application, sans espaces
+MAIL_SMTP_PASS=xxxx_xxxx_xxxx_xxxx   # app password, without spaces
 MAIL_FROM="Paléo-Énergétique <hello@atelier21.org>"
 ```
 
-> **Pré-requis Workspace** : la 2FA doit être activée sur le compte pour pouvoir générer un mot de passe d'application.
+> **Workspace prerequisite**: 2FA must be enabled on the account to generate an app password.
 
 ---
 
-## 4. Déploiement
+## 4. Deployment
 
-### 4.1 Premier déploiement (prod o2switch)
+### 4.1 Turning emails on in production
 
-```bash
-# 1. Récupérer la nouvelle version
-git pull
+The tables already exist in any database built from `schema_mysql.sql` + migrations. To start sending:
 
-# 2. Installer la dépendance nodemailer
-npm install
+1. Add the `MAIL_*` variables to `paleo-app/.env` on the server (see § 3).
+2. Restart the back end (Infomaniak Manager → **Stop → Start**, see [`../DEPLOY.md`](../DEPLOY.md)).
 
-# 3. Appliquer la migration sur la base de prod
-node server/scripts/run_migration.js server/migration_v8_event_logs.sql
-
-# 4. Renseigner les variables MAIL_* dans le .env
-nano .env
-
-# 5. Redémarrer l'app (Passenger / cPanel Node.js App)
-#    → Setup Node.js App → "Restart"
-```
-
-> Les nouvelles tables sont créées avec `CREATE TABLE IF NOT EXISTS`, donc la migration est **idempotente** — la rejouer n'écrase rien.
-
-### 4.2 Vérification post-déploiement
+### 4.2 Post-deployment check
 
 ```bash
-# 1. Vérifier que les tables existent et que le seed est en place
+# 1. Check that the tables exist and the seed is in place
 node server/scripts/verify_event_tables.js
-# Attendu : 30 types seedés, 0 entrées dans event_logs
+# Expected: 59 seeded types
 
-# 2. Smoke test du dispatcher (insertion + lecture + cleanup)
+# 2. Dispatcher smoke test (insert + read back + cleanup)
 node server/scripts/smoke_event_dispatcher.js
-# Attendu : "1 résultat(s)" puis "0 (devrait être identique à avant)"
+# Expected: "1 result(s)" then the same row count as before
 ```
 
-Si l'app est démarrée et qu'un superadmin se connecte, l'événement `cartel.published` (ou autre) est journalisé à chaque action. Tu peux vérifier dans **Admin → Journal d'événements → Journal**.
+Once the app is running and a superadmin logs in, `cartel.published` (or any other event) is logged on every action. Check it in **Admin → Journal d'événements → Journal**.
 
-### 4.3 Tester l'envoi d'email
+### 4.3 Testing email delivery
 
-1. Une fois `MAIL_*` renseigné, va sur **Admin → Journal d'événements → Configuration emails**
-2. Pour un type peu critique (ex : `cartel.draft_created`), coche `Email`, mets ton adresse perso comme `Destinataire`, et clique `Enregistrer`
-3. Crée un brouillon de cartel depuis l'app
-4. Vérifie ta boîte. Le sujet est `[Paléo] Cartel / draft created — <titre>`
+1. Once `MAIL_*` is set, go to **Admin → Journal d'événements → Configuration emails**
+2. For a low-stakes type (e.g. `cartel.draft_created`), tick `Email`, put your own address as `Destinataire`, and click `Enregistrer`
+3. Create a draft cartel in the app
+4. Check your inbox. The subject is `[Paléo] Cartel / draft created — <title>`
 
-Si rien n'arrive : voir [§ 7 Troubleshooting](#7-troubleshooting).
+If nothing arrives: see [§ 7 Troubleshooting](#7-troubleshooting).
 
 ---
 
-## 5. Liste des types d'événements
+## 5. Event types
 
-> **59 types au total** : 28 seedés à l'origine (v8) + `mission_application.created` (v22) + `contact_message.created` (v23) + **26 ajoutés en v30** (audit « logs pour toutes les actions » : auth/sécurité, réglages, import, CRUD de contenu, notes) + **3 ajoutés en v35** (`shop_item.checkout_click` + backfill de 2 types émis mais jamais seedés). Liste canonique = seed de `event_email_config` dans `schema_mysql.sql`.
+> **59 types in total**: 28 originally seeded (v8) + `mission_application.created` (v22) + `contact_message.created` (v23) + **26 added in v30** ("log every action" audit: auth/security, settings, import, content CRUD, notes) + **3 added in v35** (`shop_item.checkout_click` + backfill of 2 types that were emitted but never seeded). Canonical list = the `event_email_config` seed in `schema_mysql.sql` plus those migrations.
 
-| Scope | Type | Émis par |
+| Scope | Type | Emitted by |
 |---|---|---|
-| **cartel** | `cartel.created` | création générique |
-| | `cartel.draft_created` | création en brouillon |
-| | `cartel.published` | publication directe (site principal) |
-| | `cartel.subsite_published` | publication directe (sous-site) |
-| | `cartel.updated` | modification (hors changement de statut majeur) |
-| | `cartel.deleted` | suppression |
-| | `cartel.submission_pending` | **soumission anonyme** via formulaire public |
-| | `cartel.submission_approved` | (réservé : non émis automatiquement, à brancher si besoin) |
-| | `cartel.submission_rejected` | (idem) |
-| | `cartel.subsite_submitted` | un sous-site demande publication sur le site principal |
-| | `cartel.subsite_approved` | superadmin approuve la soumission sous-site |
-| | `cartel.subsite_rejected` | superadmin rejette la soumission sous-site |
-| | `cartel.subsite_withdrawn` _(seedé v35)_ | un sous-site retire sa soumission au site principal |
-| **subsite** | `subsite.created` / `.updated` / `.deleted` | CRUD sous-sites (superadmin) |
-| **user** | `user.created` | création de compte global |
-| | `user.updated` | modification (permissions, rôle…) |
-| | `user.deleted` | suppression |
-| | `user.assigned_subsite` | ajout d'un membre à un sous-site (équipe) |
-| **partner** | `partner.created` / `.updated` / `.deleted` | CRUD partenaires |
-| | `partner.site_selection_updated` _(seedé v35)_ | modification des sites où un partenaire est affiché |
-| **category** | `category.created` / `.updated` / `.deleted` | CRUD catégories |
-| **workshop** | `workshop.created` / `.updated` / `.deleted` | CRUD ateliers (`.updated` couvre aussi ajout/retrait de cartels) |
-| **mission_application** | `mission_application.created` | candidature soumise via le formulaire public `/participer` (ajouté en v22) |
-| **contact_message** | `contact_message.created` | message envoyé via le formulaire public `/contact` (ajouté en v23) |
-| **auth** _(v30)_ | `auth.login` | connexion réussie |
-| | `auth.login_failed` | échec de connexion (email inconnu ou mot de passe incorrect ; `payload.reason`) |
-| | `auth.locked_out` | blocage anti-force-brute (seuil d'IP franchi, `loginGuard`) — émis une fois par fenêtre |
-| | `auth.register` | inscription (seulement si `ALLOW_PUBLIC_REGISTRATION="true"`) |
-| **user** _(v30, déjà émis depuis le durcissement)_ | `user.password_changed` | l'utilisateur change son propre mot de passe |
-| | `user.password_reset` | un admin réinitialise le mot de passe d'un compte |
-| **setting** _(v30)_ | `setting.updated` | modification des réglages (`payload.changed` ; valeurs des clés API masquées) |
-| **cartel** _(v30)_ | `cartel.imported` | import ZIP de masse (un événement de synthèse par import) |
-| **event_email_config** _(v30)_ | `event_email_config.updated` | modification de la config des notifications email |
-| **mission** _(v30)_ | `mission.created` / `.updated` / `.deleted` | CRUD des missions (`/participer`) |
-| **press_article** _(v30)_ | `press_article.created` / `.updated` / `.deleted` | CRUD des articles de presse (`/presse`) |
-| **prestation** _(v30)_ | `prestation.created` / `.updated` / `.deleted` | CRUD des prestations (`/prestations`) |
-| **shop_item** _(v30)_ | `shop_item.created` / `.updated` / `.deleted` | CRUD de la boutique (`/ouvrages`) |
-| **shop_item** _(v35)_ | `shop_item.checkout_click` | **clic visiteur (anonyme)** sur un lien de paiement Stripe depuis la page produit — beacon public, `payload` = { title, category, variant, option, price, url } |
-| **team_member** _(v30)_ | `team_member.created` / `.updated` / `.deleted` | CRUD des membres d'équipe (page « À propos », scopé par sous-site) |
-| **cartel_note** _(v30)_ | `cartel_note.created` / `.deleted` | notes internes admin sur un cartel |
+| **cartel** | `cartel.created` | generic creation |
+| | `cartel.draft_created` | creation as a draft |
+| | `cartel.published` | direct publication (main site) |
+| | `cartel.subsite_published` | direct publication (subsite) |
+| | `cartel.updated` | update (other than a major status change) |
+| | `cartel.deleted` | deletion |
+| | `cartel.submission_pending` | **anonymous submission** through the public form |
+| | `cartel.submission_approved` | (reserved: not emitted automatically, wire it if needed) |
+| | `cartel.submission_rejected` | (same) |
+| | `cartel.subsite_submitted` | a subsite asks for publication on the main site |
+| | `cartel.subsite_approved` | a superadmin approves the subsite submission |
+| | `cartel.subsite_rejected` | a superadmin rejects the subsite submission |
+| | `cartel.subsite_withdrawn` _(seeded in v35)_ | a subsite withdraws its submission to the main site |
+| **subsite** | `subsite.created` / `.updated` / `.deleted` | subsite CRUD (superadmin) |
+| **user** | `user.created` | global account creation |
+| | `user.updated` | update (permissions, role…) |
+| | `user.deleted` | deletion |
+| | `user.assigned_subsite` | a member is added to a subsite (team) |
+| **partner** | `partner.created` / `.updated` / `.deleted` | partner CRUD |
+| | `partner.site_selection_updated` _(seeded in v35)_ | change of the sites where a partner is shown |
+| **category** | `category.created` / `.updated` / `.deleted` | category CRUD |
+| **workshop** | `workshop.created` / `.updated` / `.deleted` | workshop CRUD (`.updated` also covers adding/removing cartels) |
+| **mission_application** | `mission_application.created` | application submitted through the public `/participer` form (added in v22) |
+| **contact_message** | `contact_message.created` | message sent through the public `/contact` form (added in v23) |
+| **auth** _(v30)_ | `auth.login` | successful login |
+| | `auth.login_failed` | failed login (unknown email or wrong password; `payload.reason`) |
+| | `auth.locked_out` | brute-force lockout (IP threshold reached, `loginGuard`) — emitted once per window |
+| | `auth.register` | sign-up (only when `ALLOW_PUBLIC_REGISTRATION="true"`) |
+| **user** _(v30, already emitted since the hardening)_ | `user.password_changed` | a user changes their own password |
+| | `user.password_reset` | an admin resets an account's password |
+| **setting** _(v30)_ | `setting.updated` | settings change (`payload.changed`; API key values masked) |
+| **cartel** _(v30)_ | `cartel.imported` | bulk ZIP import (one summary event per import) |
+| **event_email_config** _(v30)_ | `event_email_config.updated` | change of the email notification configuration |
+| **mission** _(v30)_ | `mission.created` / `.updated` / `.deleted` | mission CRUD (`/participer`) |
+| **press_article** _(v30)_ | `press_article.created` / `.updated` / `.deleted` | press article CRUD (`/presse`) |
+| **prestation** _(v30)_ | `prestation.created` / `.updated` / `.deleted` | prestation CRUD (`/prestations`) |
+| **shop_item** _(v30)_ | `shop_item.created` / `.updated` / `.deleted` | shop CRUD (`/ouvrages`) |
+| **shop_item** _(v35)_ | `shop_item.checkout_click` | **(anonymous) visitor click** on a Stripe payment link from the product page — public beacon, `payload` = { title, category, variant, option, price, url } |
+| **team_member** _(v30)_ | `team_member.created` / `.updated` / `.deleted` | team member CRUD ("À propos" page, scoped per subsite) |
+| **cartel_note** _(v30)_ | `cartel_note.created` / `.deleted` | internal admin notes on a cartel |
 
-> **Note sur les deux files de modération** : `cartel.submission_pending` (visiteur anonyme via le formulaire public) et `cartel.subsite_submitted` (sous-site → site principal) sont **distincts**. Ne pas les confondre — voir mémoire interne `project_submissions_vs_pending`.
+> **About the two moderation queues**: `cartel.submission_pending` (anonymous visitor through the public form) and `cartel.subsite_submitted` (subsite → main site) are **distinct**. Do not mix them up.
 
-### 5.1 Mails dédiés vs format générique
+### 5.1 Dedicated emails vs generic format
 
-Le format générique (`Événement : … / Cible : <uuid> / Détails : <json>`) est fait pour l'**audit** : exhaustif, mais illisible dans une boîte de réception. Les types qu'une équipe lit vraiment au quotidien ont donc un **mail dédié**, défini dans `services/emailTemplates.js` :
+The generic format (`Événement : … / Cible : <uuid> / Détails : <json>`) is meant for **auditing**: exhaustive, but unreadable in an inbox. The types a team actually reads every day therefore have a **dedicated email**, defined in `services/emailTemplates.js`:
 
-| Type | Sujet | Reply-To |
+| Type | Subject | Reply-To |
 |---|---|---|
-| `contact_message.created` | `[Paléo · Contact] Marie Dupont : « … »` | l'auteur du message |
-| `mission_application.created` | `[Paléo · Candidature] Jean Martin → Mission X` | le candidat |
+| `contact_message.created` | `[Paléo · Contact] Marie Dupont : « … »` | the message author |
+| `mission_application.created` | `[Paléo · Candidature] Jean Martin → Mission X` | the applicant |
 | `cartel.submission_pending` | `[Paléo · Cartel à modérer] « Titre »` | — |
 
-Tous les autres types gardent le format générique : `renderEventEmail()` retourne `null` et le dispatcher retombe dessus. Un template qui jette est rattrapé de la même façon — une notification n'est jamais perdue à cause d'un souci de mise en forme.
+Every other type keeps the generic format: `renderEventEmail()` returns `null` and the dispatcher falls back to it. A template that throws is caught the same way — a notification is never lost because of a formatting problem.
 
-**Le préfixe** suit une règle simple : si `subject_prefix` a été personnalisé dans l'admin, cette valeur gagne toujours ; s'il vaut le défaut `[Paléo]`, le code l'enrichit de la catégorie du template (`[Paléo · Contact]`). Le récap boutique suit la même convention (`[Paléo · Boutique]`), pour que les règles de tri de la boîte fonctionnent uniformément.
+**The prefix** follows a simple rule: if `subject_prefix` was customised in the admin, that value always wins; if it is the default `[Paléo]`, the code adds the template's category (`[Paléo · Contact]`). The shop digest follows the same convention (`[Paléo · Boutique]`), so inbox sorting rules work uniformly.
 
-**Ajouter ou modifier un mail dédié** : une entrée dans `emailTemplates.js`, rien d'autre à câbler. Pour voir le rendu sans déclencher de vrais événements :
+**Adding or changing a dedicated email**: one entry in `emailTemplates.js`, nothing else to wire. To see the result without triggering real events:
 
 ```bash
-node server/scripts/preview_emails.js               # affiche les 3 exemples
-node server/scripts/preview_emails.js --send <mail> # les envoie pour de vrai
+node server/scripts/preview_emails.js               # prints the 3 samples
+node server/scripts/preview_emails.js --send <mail> # actually sends them
 ```
 
-**Lien vers l'app** : le mail de modération de cartel nomme la page en toutes lettres. Si `PUBLIC_BASE_URL` est renseigné dans le `.env` (ex. `https://paleo-energetique.org`), il ajoute en plus un lien direct vers `/app/manage/pending`. Optionnel.
+**Link to the app**: the cartel moderation email names the page in plain words. If `PUBLIC_BASE_URL` is set in `.env` (e.g. `https://paleo-energetique.org`), it also adds a direct link to `/app/manage/pending`. Optional.
 
 ---
 
-## 6. Utilisation par l'admin
+## 6. Admin usage
 
-### 6.1 Consulter le journal
+### 6.1 Browsing the log
 
 `Admin → Journal d'événements → Journal`
 
-- Filtre par **type** (select des types présents dans la BDD)
-- Filtre par **résumé** (recherche textuelle : titre cartel, email…)
-- Filtre par **date "depuis"**
-- Pagination 100/page
+- Filter by **type** (select listing the types present in the database)
+- Filter by **summary** (text search: cartel title, email…)
+- Filter by **"since" date**
+- 100 rows per page
 
-Chaque ligne montre : date, type, acteur (email si connecté, "anonyme" sinon), résumé, ID cible (tronqué).
+Each row shows: date, type, actor (email when logged in, "anonyme" otherwise), summary, target ID (truncated).
 
-### 6.2 Configurer les emails par type
+### 6.2 Configuring emails per type
 
 `Admin → Journal d'événements → Configuration emails`
 
-Pour chaque type, 4 options :
+Each type has 4 options:
 
-| Champ | Effet |
+| Field | Effect |
 |---|---|
-| **Email** (case à cocher) | Active/désactive l'envoi pour ce type |
-| **Destinataire** | Adresse email cible (vide = pas d'envoi même si "Email" est coché) |
-| **Sujet préfixe** | Préfixe ajouté au sujet du mail. Défaut : `[Paléo]` |
-| **Spam** | Ajoute l'en-tête `X-Spam-Flag: YES` — utile pour créer une règle de tri côté boîte de réception |
+| **Email** (checkbox) | Turns sending on/off for this type |
+| **Destinataire** | Target email address (empty = nothing sent even if "Email" is ticked) |
+| **Sujet préfixe** | Prefix added to the email subject. Default: `[Paléo]` |
+| **Spam** | Adds the `X-Spam-Flag: YES` header — handy for an inbox sorting rule |
 
-Cliquer **Enregistrer** sur la ligne concernée pour appliquer.
+Click **Enregistrer** on the row to apply.
 
-### 6.3 Pourquoi le marquage "Spam" ?
+### 6.3 Why the "Spam" flag?
 
-Certains types peuvent être bruyants (ex : `cartel.updated` sur un site très actif). Plutôt que de désactiver complètement la notification, on peut la marquer comme spam : l'email arrive quand même mais avec un en-tête `X-Spam-Flag: YES` qui permet de le filtrer automatiquement vers un dossier dédié (règle Gmail, filtre Outlook, etc.). On garde la traçabilité, on protège la boîte de réception.
+Some types can be noisy (e.g. `cartel.updated` on a very active site). Instead of turning the notification off entirely, it can be flagged as spam: the email still arrives but with an `X-Spam-Flag: YES` header that lets a rule move it automatically to a dedicated folder (Gmail rule, Outlook filter, etc.). Traceability is kept and the inbox stays clean.
 
-### 6.4 Récapitulatif quotidien des clics boutique
+### 6.4 Daily shop click digest
 
-Tout en bas de l'onglet **Configuration emails**, une carte dédiée « Récapitulatif quotidien des clics boutique ».
+At the very bottom of the **Configuration emails** tab, a dedicated card "Récapitulatif quotidien des clics boutique".
 
-- **Pourquoi** : `shop_item.checkout_click` est un beacon public qui peut être bruyant (voire spammé). Plutôt qu'un email par clic, on active **un seul email par jour**, groupé **par adresse IP** (« telle IP a cliqué X fois sur tel produit »). L'email **n'est envoyé que s'il y a eu au moins un clic** dans la fenêtre.
-- **Réglages** : une case *Activer* + un *Destinataire*. À l'activation, le premier récap part **le lendemain** (pas de rattrapage surprise des dernières 24 h).
-- **Quand** : un planificateur **in-process** (démarré au boot, cf. `services/clickDigest.js` + `startClickDigestScheduler` dans `server.js`) vérifie toutes les 30 min si le récap du jour est dû. Heure d'envoi = **08:00** serveur par défaut, configurable via `CLICK_DIGEST_HOUR` (0–23). Garde anti-doublon en base (`settings.shop_click_digest_last_sent`) → survit aux redémarrages, n'envoie **jamais deux fois** le même jour. **Aucun cron externe requis.**
-- **Envoi manuel / cron optionnel** : `node server/scripts/send_click_digest.js [--hours=24] [--to=email]` (ignore l'heure et le garde anti-doublon, respecte « rien si aucun clic »). Utile pour tester sans attendre 08:00, ou pour brancher un vrai cron Infomaniak si on préfère ne pas dépendre du planificateur in-process.
-- **Config stockée** dans la table `settings` (clés `shop_click_digest_enabled` / `_recipient` / `_last_sent`), **pas** dans `event_email_config` — ce n'est pas un type d'événement mais un agrégat. API superadmin : `GET`/`PATCH /api/logs/click-digest`.
-- **RGPD** : le récap contient des **adresses IP** (donnée personnelle) — stockées dans le `payload` de l'event `shop_item.checkout_click` (comme l'IP du formulaire de contact). À prendre en compte dans la politique de confidentialité / durée de rétention des logs.
+- **Why**: `shop_item.checkout_click` is a public beacon that can be noisy (or even spammed). Instead of one email per click, **a single email per day** can be turned on, grouped **by IP address** ("this IP clicked X times on this product"). The email **is only sent if there was at least one click** in the window.
+- **Settings**: an *Activer* checkbox + a *Destinataire*. Once turned on, the first digest goes out **the next day** (no surprise catch-up of the last 24 h).
+- **When**: an **in-process** scheduler (started at boot, see `services/clickDigest.js` + `startClickDigestScheduler` in `server.js`) checks every 30 min whether today's digest is due. Sending time = **08:00** server time by default, configurable with `CLICK_DIGEST_HOUR` (0–23). A duplicate guard in the database (`settings.shop_click_digest_last_sent`) → survives restarts, **never sends twice** on the same day. **No external cron needed.**
+- **Manual send / optional cron**: `node server/scripts/send_click_digest.js [--hours=24] [--to=email]` (ignores the hour and the duplicate guard, keeps "nothing if no click"). Useful to test without waiting for 08:00, or to plug in a real Infomaniak cron if the in-process scheduler is not wanted.
+- **Configuration stored** in the `settings` table (keys `shop_click_digest_enabled` / `_recipient` / `_last_sent`), **not** in `event_email_config` — it is an aggregate, not an event type. Superadmin API: `GET`/`PATCH /api/logs/click-digest`.
+- **GDPR**: the digest contains **IP addresses** (personal data) — stored in the `payload` of the `shop_item.checkout_click` event (like the contact form IP). Take this into account in the privacy policy / log retention period.
 
 ---
 
 ## 7. Troubleshooting
 
-### 7.1 Aucun email n'arrive
+### 7.1 No email arrives
 
-**Commence par ça** — le script tranche en dix secondes entre « SMTP muet » et « config du type » :
+**Start here** — the script tells "silent SMTP" from "type configuration" in ten seconds:
 
 ```bash
-node server/scripts/test_smtp.js ton-adresse@exemple.org
+node server/scripts/test_smtp.js your-address@example.org
 ```
 
-Il affiche la config lue dans le `.env`, teste la connexion et l'authentification **sans rien envoyer**, puis envoie un mail de test via le vrai `mailer.js`. Ce qui marche là marchera dans l'app.
+It prints the configuration read from `.env`, tests the connection and authentication **without sending anything**, then sends a test email through the real `mailer.js`. What works there will work in the app.
 
-Ensuite, dans l'ordre :
+Then, in order:
 
-1. **Le SMTP est-il configuré ?** Si `test_smtp.js` dit « Config incomplète », le `.env` n'est pas chargé ou la variable manque.
-2. **Le warning au démarrage** : si tu vois `[mailer] SMTP non configuré` dans les logs serveur, c'est qu'il manque `MAIL_SMTP_HOST`, `MAIL_SMTP_USER` ou `MAIL_SMTP_PASS`. Le même message apparaît aussi, en `error`, à **chaque envoi tenté** — avec le sujet et le destinataire perdus.
-3. **Le type est-il activé ?** Sur la page de config, vérifie que la case `Email` est cochée ET que `Destinataire` n'est pas vide.
-4. **Vérifie les logs serveur** : si l'envoi échoue, on imprime `[mailer] Échec envoi : <message>`. Causes courantes :
-   - Authentification refusée (`Invalid login`) → mauvais mot de passe, ou Gmail sans mot de passe d'application
-   - Connexion refusée → mauvais host/port, ou pare-feu o2switch
-   - Self-signed cert → ajoute `MAIL_SMTP_SECURE=true` si port 465
+1. **Is SMTP configured?** If `test_smtp.js` says "Incomplete config", `.env` is not loaded or the variable is missing.
+2. **The startup warning**: if the server logs show `[mailer] SMTP not configured`, `MAIL_SMTP_HOST`, `MAIL_SMTP_USER` or `MAIL_SMTP_PASS` is missing. The same message also appears, as an `error`, on **every attempted send** — with the lost subject and recipient.
+3. **Is the type enabled?** On the configuration page, check that `Email` is ticked AND `Destinataire` is not empty.
+4. **Check the server logs**: when sending fails, `[mailer] Send failed: <message>` is printed. Common causes:
+   - Authentication refused (`Invalid login`) → wrong password, or Gmail without an app password
+   - Connection refused → wrong host/port, or a firewall at the host
+   - Self-signed cert → set `MAIL_SMTP_SECURE=true` for port 465
 
-### 7.2 Les événements ne sont pas journalisés
+### 7.2 Events are not logged
 
-1. Vérifie que la migration est bien appliquée : `node server/scripts/verify_event_tables.js`
-2. Si la table n'existe pas → relance `run_migration.js`
-3. Si les actions métier ne génèrent pas de logs : redémarre l'app (les imports `eventDispatcher` ne sont chargés qu'au boot)
+1. Check that the tables exist: `node server/scripts/verify_event_tables.js`
+2. If a table is missing → apply `schema_mysql.sql` / the missing migration with `run_migration.js`
+3. If business actions produce no logs: restart the app (the `eventDispatcher` imports are only loaded at boot)
 
-### 7.3 La page `/app/admin/logs` renvoie 403
+### 7.3 `/app/admin/logs` returns 403
 
-C'est superadmin only (`can_manage_admin`). Vérifie le rôle de l'utilisateur connecté dans la table `users`.
+It is superadmin only (`can_manage_admin`). Check the logged-in user's permissions in the `users` table.
 
-### 7.4 Trop d'emails
+### 7.4 Too many emails
 
-Soit désactive le type concerné dans la config, soit coche `Spam` pour qu'ils partent vers un dossier filtré au lieu de la boîte principale.
+Either turn the type off in the configuration, or tick `Spam` so they go to a filtered folder instead of the main inbox.
 
 ---
 
-## 8. Étendre le système
+## 8. Extending the system
 
-### 8.1 Ajouter un nouveau type d'événement
+### 8.1 Adding a new event type
 
-1. Émettre l'événement depuis le contrôleur concerné :
+1. Emit the event from the relevant controller:
    ```js
    import { dispatchEvent } from '../services/eventDispatcher.js';
    dispatchEvent({
-     type: 'mon_scope.mon_action',
+     type: 'my_scope.my_action',
      req,
      targetId: entity.id,
      summary: entity.name,
-     payload: { /* détails JSON sérialisables */ },
+     payload: { /* serialisable JSON details */ },
    }).catch(() => {});  // fire-and-forget
    ```
-2. Seeder la config email (sinon le type est invisible côté UI tant que personne ne l'a déclenché) :
+2. Seed the email configuration in a new migration (otherwise the type is invisible in the UI until someone triggers it):
    ```sql
-   INSERT IGNORE INTO event_email_config (type) VALUES ('mon_scope.mon_action');
+   INSERT IGNORE INTO event_email_config (type) VALUES ('my_scope.my_action');
    ```
-3. Pas besoin de toucher l'UI : la page de config liste automatiquement tous les types présents dans `event_email_config`, et le journal liste tous les types présents dans `event_logs`.
+3. No UI change needed: the configuration page lists every type present in `event_email_config`, and the log lists every type present in `event_logs`.
 
-### 8.2 Modèle de payload recommandé
+### 8.2 Recommended payload shape
 
 ```js
 {
-  // Toujours utile pour audit
+  // Always useful for auditing
   status: 'published', previousStatus: 'draft',
 
-  // Pour user.updated, capturer le diff
-  changed: { role: 'editor', can_publish_cartel: true },
+  // For user.updated, capture the diff
+  changed: { role: 'editor', can_manage_cartels: true },
 
-  // Éviter : mots de passe, hashes, données personnelles non nécessaires
+  // Avoid: passwords, hashes, unnecessary personal data
 }
 ```
 
 ---
 
-## 9. Sécurité
+## 9. Security
 
-- Routes `/api/logs/*` strictement superadmin (`requireAdmin`)
-- Le dispatcher est **fire-and-forget** : si la BDD ou le SMTP plante, l'action métier réussit quand même (aucune corruption de données possible côté metier)
-- Aucune donnée sensible n'est stockée dans `payload` (pas de hash, pas de mots de passe — uniquement diffs de permissions, slugs, statuts)
-- Les emails contiennent l'`actor_email`, le `summary` et le `payload` sérialisé. **À surveiller** si tu actives des types qui ont des données personnelles dans le résumé (ex : `cartel.submission_pending` peut contenir le titre d'un cartel soumis)
-- **`shop_item.checkout_click` est un beacon public** (sans auth, comme le formulaire de contact) : n'importe qui peut le déclencher, et il n'y a pas de rate-limit. Il ne journalise que pour un article **existant et publié** (borne le flood sur des IDs arbitraires) et ne contient **aucune donnée personnelle**. Mais si tu **actives l'email** dessus, un bot qui martèle l'endpoint peut spammer la boîte : préfère alors le laisser désactivé (consultation via le journal) ou l'activer avec **Spam** coché + une adresse/dossier dédié. Un clic ≠ un achat : la conversion réelle reste dans le tableau de bord Stripe.
+- `/api/logs/*` routes are strictly superadmin (`requireAdmin`)
+- The dispatcher is **fire-and-forget**: if the database or SMTP fails, the business action still succeeds (no possible data corruption on the business side)
+- No sensitive data is stored in `payload` (no hashes, no passwords — only permission diffs, slugs, statuses)
+- Emails contain the `actor_email`, the `summary` and the serialised `payload`. **Watch out** when enabling types that carry personal data in the summary (e.g. `cartel.submission_pending` may contain the title of a submitted cartel)
+- **`shop_item.checkout_click` is a public beacon** (no auth, like the contact form): anyone can trigger it, and there is no rate limit. It only logs for an **existing, published** item (which bounds flooding on arbitrary IDs) and carries **no personal data**. But if you **turn the email on** for it, a bot hammering the endpoint can spam the inbox: leave it off (browse the log instead) or turn it on with **Spam** ticked + a dedicated address/folder. A click ≠ a purchase: actual conversion stays in the Stripe dashboard.
 
 ---
 
-## 10. Checklist déploiement prod
+## 10. Production checklist
 
-- [ ] `git pull` la version contenant `migration_v8_event_logs.sql`
-- [ ] `npm install` (ajoute `nodemailer`)
-- [ ] `node server/scripts/run_migration.js server/migration_v8_event_logs.sql`
-- [ ] `node server/scripts/verify_event_tables.js` (30 types seedés)
-- [ ] Renseigner `MAIL_SMTP_*` + `MAIL_FROM` dans le `.env` de prod
-- [ ] Redémarrer l'app (Passenger restart sur o2switch)
-- [ ] `node server/scripts/smoke_event_dispatcher.js` (insertion + cleanup OK)
-- [ ] Se connecter en superadmin → `Admin → Journal d'événements → Configuration emails` → activer un type test → vérifier la réception
+- [ ] `MAIL_SMTP_*` + `MAIL_FROM` set in the production `.env`
+- [ ] Back end restarted (Infomaniak Manager → Stop → Start)
+- [ ] `node server/scripts/verify_event_tables.js` (59 seeded types)
+- [ ] `node server/scripts/smoke_event_dispatcher.js` (insert + cleanup OK)
+- [ ] Log in as superadmin → `Admin → Journal d'événements → Configuration emails` → enable a test type → check delivery

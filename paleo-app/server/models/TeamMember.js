@@ -1,11 +1,11 @@
 /**
- * TeamMember.js — Modèle MySQL pour les membres de l'équipe affichés
- * sur la page publique « À propos ».
- * Les catégories valides sont 'main' | 'secondary' | 'community'.
+ * TeamMember.js — MySQL model for the team members shown on the public
+ * "À propos" page.
+ * Valid categories are 'main' | 'secondary' | 'community'.
  *
- * Scoping par sous-site (v27) : la colonne subsite_id permet d'avoir
- * une équipe propre à chaque subsite. NULL = membre de l'équipe du
- * site principal (comportement historique).
+ * Per-subsite scoping (v27): the subsite_id column lets each subsite have
+ * its own team. NULL = member of the main site's team (historical
+ * behaviour).
  */
 import pool from '../lib/db.js';
 
@@ -34,16 +34,16 @@ function normalizeCategory(value) {
 export const TeamMemberModel = {
 
   /**
-   * Liste les membres dans le scope demandé.
-   *   - `subsiteId === null` (défaut) : équipe du site principal
+   * Lists the members in the requested scope.
+   *   - `subsiteId === null` (default): main site's team
    *     (team_members.subsite_id IS NULL).
-   *   - `subsiteId === 'all'` : tout (superadmin global).
-   *   - `subsiteId === '<uuid>'` : équipe d'un subsite précis. Si le subsite
-   *     n'a aucun membre déclaré et `fallbackToMain` est vrai, on retourne
-   *     l'équipe du site principal en remplacement — ergonomie pour les
-   *     subsites qui ne customisent pas leur À propos.
+   *   - `subsiteId === 'all'`: everything (global superadmin).
+   *   - `subsiteId === '<uuid>'`: a given subsite's team. When the subsite
+   *     has no declared member and `fallbackToMain` is true, the main site's
+   *     team is returned instead — convenient for subsites that do not
+   *     customise their "À propos" page.
    *
-   * Tri : catégorie (main > secondary > community) puis display_order puis nom.
+   * Sort: category (main > secondary > community) then display_order then name.
    */
   async findAll({ subsiteId = null, fallbackToMain = true } = {}) {
     const baseOrder = `

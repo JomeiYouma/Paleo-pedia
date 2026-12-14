@@ -1,14 +1,14 @@
 /**
  * missionController.js
- * CRUD des missions affichées sur la page publique /participer.
- * Lecture publique (filtrée à is_published=1 pour les non-admins,
- * tout visible pour les admins via optionalAuth).
- * Écriture : superadmin (requireAdmin dans les routes).
+ * CRUD for the missions shown on the public /participer page.
+ * Public reads (filtered to is_published=1 for non-admins; admins see
+ * everything through optionalAuth).
+ * Writes: superadmin (requireAdmin on the routes).
  */
 import { MissionModel } from '../models/Mission.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 export const MissionController = {

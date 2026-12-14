@@ -1,8 +1,8 @@
 /**
  * missionApplicationController.js
- * Soumission publique du formulaire de candidature aux missions
- * (en bas de /participer). Validation simple + honeypot anti-bot,
- * puis dispatchEvent pour journaliser + notifier par email.
+ * Public submission of the mission application form (bottom of
+ * /participer). Simple validation + anti-bot honeypot, then dispatchEvent
+ * to log + notify by email.
  */
 import { MissionApplicationModel } from '../models/MissionApplication.js';
 import { MissionModel }            from '../models/Mission.js';
@@ -16,7 +16,7 @@ export const MissionApplicationController = {
     try {
       const body = req.body || {};
 
-      // Honeypot : un humain ne remplit pas ce champ caché.
+      // Honeypot: a human does not fill in this hidden field.
       if (typeof body.website === 'string' && body.website.trim() !== '') {
         return res.status(400).json({ error: 'Requête invalide.' });
       }
@@ -32,7 +32,7 @@ export const MissionApplicationController = {
       if (name.length > 255 || email.length > 255) return res.status(400).json({ error: 'Champs trop longs.' });
       if (knowledge && knowledge.length > 5000)    return res.status(400).json({ error: 'Message trop long (5000 caractères max).' });
 
-      // Si une mission est fournie, on récupère son nom pour le summary du log.
+      // When a mission is given, fetch its name for the log summary.
       let missionName = null;
       if (missionId) {
         const mission = await MissionModel.findById(missionId);
@@ -44,7 +44,7 @@ export const MissionApplicationController = {
         name, email, missionId, knowledge, submitterIp: ip,
       });
 
-      // Fire-and-forget : log + email éventuel
+      // Fire-and-forget: log + optional email
       dispatchEvent({
         type: 'mission_application.created',
         actorEmail: email,
@@ -59,7 +59,7 @@ export const MissionApplicationController = {
         },
       }).catch(() => { /* swallow */ });
 
-      // On ne renvoie pas la ligne complète (PII), juste un accusé.
+      // Do not send back the full row (PII), just an acknowledgement.
       res.status(201).json({ ok: true, id: created.id });
     } catch (e) {
       res.status(e.status || 500).json({ error: e.message });

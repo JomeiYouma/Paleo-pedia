@@ -4,15 +4,15 @@ import { SettingModel } from '../models/Setting.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 import { maskHiddenSubsite } from '../lib/subsiteVisibility.js';
 
-// Helper local : dispatch fire-and-forget (jamais bloquant)
+// Local helper: fire-and-forget dispatch (never blocking)
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 const VALID_STATUSES = ['draft', 'pending_review', 'published', 'archived'];
 
 /**
- * Longueurs maximales par champ (en caractères). Bornes raisonnables pour
- * éviter qu'un client envoie 10 Mo de texte dans description et sature la BDD.
- * Un visiteur légitime ne dépassera jamais ces limites ; un bot/attaque oui.
+ * Maximum length per field (in characters). Reasonable bounds so that a
+ * client cannot send 10 MB of text in description and fill up the database.
+ * A legitimate visitor never reaches these limits; a bot or an attack does.
  */
 const MAX_LENGTHS = {
   titre:          200,
@@ -31,9 +31,9 @@ const MAX_LENGTHS = {
 };
 
 /**
- * Valide la taille des champs texte présents dans `data`. Retourne un message
- * d'erreur lisible si un champ dépasse la limite, `null` sinon. On ignore les
- * champs absents pour rester compatible avec les updates partiels.
+ * Validates the size of the text fields present in `data`. Returns a readable
+ * error message if a field exceeds its limit, `null` otherwise. Missing fields
+ * are ignored so partial updates keep working.
  */
 function validateFieldLengths(data) {
   if (!data || typeof data !== 'object') return 'Payload invalide';
@@ -43,9 +43,9 @@ function validateFieldLengths(data) {
       return `Le champ "${field}" dépasse la longueur maximale (${max} caractères).`;
     }
   }
-  // details_blocks : tableau JSON sérialisé en BDD. Borne à ~500 Ko de JSON
-  // pour éviter qu'un client envoie un payload géant. Largement suffisant
-  // pour des dizaines de blocs (texte, image, vidéo embed, etc.).
+  // details_blocks: JSON array serialised in the database. Capped at ~500 KB of
+  // JSON so a client cannot send a huge payload. Plenty for dozens of blocks
+  // (text, image, embedded video, etc.).
   if ('details_blocks' in data && data.details_blocks != null) {
     if (!Array.isArray(data.details_blocks)) {
       return 'details_blocks doit être un tableau';
@@ -71,16 +71,16 @@ function sanitizeWorkshopFields(body, canManageAdmin) {
 }
 
 /**
- * Calcule le filtre de scope à partir de la requête. Règles :
- *   - Route /s/:slug/*                        → scope = ce sous-site précis
- *   - Superadmin global sur /cartels          → 'none' (voit tout)
- *   - Utilisateur rattaché à un sous-site     → son home_subsite_id
- *   - Anonyme sur /cartels (lecture)          → 'main_feed' (main + submissions validées)
- *   - Anonyme sur /cartels (écriture)         → 'main' (submission au site principal)
+ * Computes the scope filter from the request. Rules:
+ *   - /s/:slug/* route                        → scope = that exact subsite
+ *   - Global superadmin on /cartels           → 'none' (sees everything)
+ *   - User attached to a subsite              → their home_subsite_id
+ *   - Anonymous on /cartels (read)            → 'main_feed' (main + approved submissions)
+ *   - Anonymous on /cartels (write)           → 'main' (submission to the main site)
  */
 function resolveSubsiteFilter(req, { anonymousIsMainFeed = true } = {}) {
-  // En mode atelier, on signale workshopId au modèle pour que le filtrage
-  // se fasse via workshop_cartels (vue live) plutôt que cartels.subsite_id.
+  // In workshop mode, pass workshopId to the model so filtering goes through
+  // workshop_cartels (live view) rather than cartels.subsite_id.
   if (req.tenant) {
     return req.tenant.workshop_id
       ? { id: req.tenant.id, workshopId: req.tenant.workshop_id }
@@ -91,18 +91,18 @@ function resolveSubsiteFilter(req, { anonymousIsMainFeed = true } = {}) {
   return anonymousIsMainFeed ? 'main_feed' : 'main';
 }
 
-/** Vérifie qu'un cartel chargé en BDD tombe bien dans le scope autorisé.
- *  Le cartel doit avoir été chargé avec `includeWorkshops: true` quand le
- *  filtre est en mode atelier (sinon cartel.workshopIds est undefined). */
+/** Checks that a cartel loaded from the database falls within the allowed scope.
+ *  The cartel must have been loaded with `includeWorkshops: true` when the
+ *  filter is in workshop mode (otherwise cartel.workshopIds is undefined). */
 function cartelInScope(cartel, filter) {
   if (filter === 'none') return true;
   if (filter === 'main')      return cartel.subsite_id === null;
   if (filter === 'main_feed') return cartel.subsite_id === null || !!cartel.visible_on_main;
   if (filter && typeof filter === 'object') {
-    // Mode atelier : « in scope » couvre deux cas :
-    //   - le cartel est subsite-owned (cas des cartels créés via ce subsite-atelier)
-    //   - le cartel est membre de l'atelier source (cas des cartels existants
-    //     du main que l'équipe du subsite a la responsabilité de modérer)
+    // Workshop mode: "in scope" covers two cases:
+    //   - the cartel is subsite-owned (cartels created through this workshop subsite)
+    //   - the cartel belongs to the source workshop (existing main-site cartels
+    //     that the subsite team is responsible for moderating)
     if (filter.workshopId) {
       return cartel.subsite_id === filter.id
           || (Array.isArray(cartel.workshopIds) && cartel.workshopIds.includes(filter.workshopId));
@@ -112,17 +112,17 @@ function cartelInScope(cartel, filter) {
   return false;
 }
 
-/** True si le filtre actuel impose le chargement des workshops du cartel
- *  (utile pour cartelInScope en mode atelier). À combiner avec
- *  includeWorkshops dans les findById/findAll. */
+/** True if the current filter requires loading the cartel's workshops
+ *  (needed by cartelInScope in workshop mode). Combine with
+ *  includeWorkshops in findById/findAll. */
 function filterNeedsWorkshops(filter) {
   return !!(filter && typeof filter === 'object' && filter.workshopId);
 }
 
-/** Helper : charge un cartel par id en s'assurant que workshops sont
- *  chargés si le filtre l'impose. Centralise le pattern findById+cartelInScope
- *  utilisé par toutes les routes single-cartel (PATCH/DELETE/getOne…).
- *  Retourne le cartel si in-scope, null sinon (le caller renvoie un 404). */
+/** Helper: loads a cartel by id, making sure workshops are loaded when the
+ *  filter requires it. Centralises the findById + cartelInScope pattern
+ *  used by every single-cartel route (PATCH/DELETE/getOne…).
+ *  Returns the cartel when in scope, null otherwise (the caller answers 404). */
 async function loadCartelInScope(id, filter) {
   const cartel = await CartelModel.findById(id, {
     includeWorkshops: filterNeedsWorkshops(filter) || filter === 'none',
@@ -132,17 +132,17 @@ async function loadCartelInScope(id, filter) {
   return cartel;
 }
 
-/** True si l'utilisateur, en tant qu'owner d'un subsite, est légitime
- *  pour modérer ce cartel. Couvre :
- *   - cartels directement rattachés au subsite (cartels.subsite_id = home)
- *   - cartels membres de l'atelier source d'un subsite-atelier (vue live)
- *  La 2ᵉ branche n'est testable que si le cartel a été chargé avec
- *  includeWorkshops:true (workshopIds présent). */
+/** True if the user, as owner of a subsite, may legitimately moderate this
+ *  cartel. Covers:
+ *   - cartels directly attached to the subsite (cartels.subsite_id = home)
+ *   - cartels belonging to the source workshop of a workshop subsite (live view)
+ *  The second branch can only be tested when the cartel was loaded with
+ *  includeWorkshops:true (workshopIds present). */
 function canTenantOwnerEdit(req, cartel) {
   if (!req.user?.can_manage_team) return false;
   if (cartel.subsite_id && cartel.subsite_id === req.user.home_subsite_id) return true;
-  // Pour la branche atelier, il faut que la requête soit dans le tenant courant
-  // (req.tenant) pour qu'on connaisse le workshop_id sans nouveau round-trip BDD.
+  // For the workshop branch, the request must be in the current tenant
+  // (req.tenant) so the workshop_id is known without another database round trip.
   if (req.tenant?.workshop_id && req.tenant.id === req.user.home_subsite_id
       && Array.isArray(cartel.workshopIds)
       && cartel.workshopIds.includes(req.tenant.workshop_id)) {
@@ -151,31 +151,31 @@ function canTenantOwnerEdit(req, cartel) {
   return false;
 }
 
-/** Résout le subsite_id à stocker pour un cartel créé via cette requête.
- *  En mode atelier, le cartel devient subsite-owned (subsite_id = tenant.id) :
- *  cela permet l'édition ultérieure par les owners ET le passage par le flow
- *  soumissions supplémentaires quand le cartel est publié. */
+/** Resolves the subsite_id to store for a cartel created by this request.
+ *  In workshop mode the cartel becomes subsite-owned (subsite_id = tenant.id):
+ *  this allows later edits by the owners AND routing through the additional
+ *  submission flow once the cartel is published. */
 function resolveTargetSubsiteId(req) {
   if (req.tenant) return req.tenant.id;
-  // Sur /cartels, un admin rattaché à un sous-site crée dans son sous-site.
-  // Un superadmin non rattaché crée sur le site principal (subsite_id = NULL).
+  // On /cartels, an admin attached to a subsite creates in their subsite.
+  // A superadmin with no subsite creates on the main site (subsite_id = NULL).
   if (req.user?.home_subsite_id && !req.user?.can_manage_admin) return req.user.home_subsite_id;
   return null;
 }
 
 /**
- * Détermine le statut autorisé à la création selon l'identité de l'émetteur.
+ * Determines the status allowed at creation time from the sender's identity.
  *
- * Un visiteur anonyme ne peut JAMAIS publier directement : son cartel part
- * toujours en `pending_review`, quel que soit le `status` envoyé dans le body.
- * Sans cette garde, un attaquant peut POST avec `{status: 'published'}` et
- * contourner la modération (le modèle respectait `data.status ?? 'draft'`).
+ * An anonymous visitor can NEVER publish directly: their cartel always goes
+ * to `pending_review`, whatever `status` the body contains. Without this
+ * guard an attacker could POST `{status: 'published'}` and bypass
+ * moderation (the model used to honour `data.status ?? 'draft'`).
  */
 /**
- * Capacité « gérer les cartels » (modèle v33) : créer/éditer/publier/archiver.
- * Le superadmin et l'owner l'ont implicitement ; sinon il faut can_manage_cartels.
- * Le PÉRIMÈTRE (quels cartels) est borné en amont par resolveSubsiteFilter /
- * resolveTargetSubsiteId, donc ce booléen ne juge que la capacité, pas la cible.
+ * "Manage cartels" capability (v33 model): create/edit/publish/archive.
+ * Superadmins and owners hold it implicitly; otherwise can_manage_cartels is needed.
+ * The PERIMETER (which cartels) is bounded upstream by resolveSubsiteFilter /
+ * resolveTargetSubsiteId, so this boolean only judges the capability, not the target.
  */
 function userCanManageCartels(user) {
   return !!user && (user.can_manage_admin || user.can_manage_team || user.can_manage_cartels);
@@ -185,9 +185,9 @@ function resolveCreateStatus(req, requestedStatus) {
   // Anonyme : on force pending_review, point final.
   if (!req.user) return 'pending_review';
 
-  // Authentifié mais sans capacité de gérer les cartels : il peut au mieux
-  // soumettre en pending_review ; on refuse 'published' et 'archived'
-  // silencieusement en les ramenant à un brouillon.
+  // Authenticated but unable to manage cartels: at best they can submit as
+  // pending_review; 'published' and 'archived' are silently downgraded
+  // to a draft.
   if (!userCanManageCartels(req.user)) {
     if (requestedStatus === 'published' || requestedStatus === 'archived') {
       return 'pending_review';
@@ -195,31 +195,31 @@ function resolveCreateStatus(req, requestedStatus) {
     return VALID_STATUSES.includes(requestedStatus) ? requestedStatus : 'draft';
   }
 
-  // Permissions suffisantes : on respecte le choix du client s'il est valide.
+  // Sufficient permissions: honour the client's choice when valid.
   return VALID_STATUSES.includes(requestedStatus) ? requestedStatus : 'draft';
 }
 
 /**
- * Auto-submission au site principal : ne déclenche que si le cartel est sur
- * un sous-site ET publié localement ET pas encore visible sur le principal.
- *   - Brouillons / pending_review : pas de soumission (l'owner modère d'abord)
- *   - Déjà approuvé (visible_on_main=1) : on ne re-queue pas, l'owner peut
- *     retirer+soumettre manuellement s'il veut une re-validation
+ * Auto-submission to the main site: only fires when the cartel is on a
+ * subsite AND published locally AND not yet visible on the main site.
+ *   - Drafts / pending_review: no submission (the owner moderates first)
+ *   - Already approved (visible_on_main=1): not re-queued; the owner can
+ *     withdraw + resubmit by hand to ask for a new review
  */
 async function maybeAutoSubmitToMain(cartel) {
   if (!cartel) return cartel;
   if (!cartel.subsite_id) return cartel;
   if (cartel.status !== 'published') return cartel;
   if (cartel.visible_on_main) return cartel;
-  if (cartel.submitted_to_main_at) return cartel; // déjà en file, idempotent
+  if (cartel.submitted_to_main_at) return cartel; // already queued, idempotent
   return await CartelModel.markSubmittedToMain(cartel.id);
 }
 
 /**
- * Champs de contenu dont la modification, sur un cartel déjà validé sur le
- * principal, justifie une re-validation. On ignore volontairement les champs
- * non-contenu (visible local, lat/lng, ordre…) : un simple ajustement cosmétique
- * ne doit pas re-filer une soumission.
+ * Content fields whose change, on a cartel already approved on the main
+ * site, warrants a new review. Non-content fields (local visibility, lat/lng,
+ * order…) are deliberately ignored: a cosmetic tweak must not queue a new
+ * submission.
  */
 const REVALIDATION_FIELDS = [
   'titre', 'titre_en', 'annee', 'description', 'description_en',
@@ -230,27 +230,27 @@ function contentChangedForRevalidation(before, after) {
   for (const f of REVALIDATION_FIELDS) {
     if ((before?.[f] ?? '') !== (after?.[f] ?? '')) return true;
   }
-  // Catégories et blocs de détail : comparaison structurelle (tableaux)
+  // Categories and detail blocks: structural comparison (arrays)
   if (JSON.stringify(before?.categories ?? []) !== JSON.stringify(after?.categories ?? [])) return true;
   if (JSON.stringify(before?.details_blocks ?? []) !== JSON.stringify(after?.details_blocks ?? [])) return true;
   return false;
 }
 
 /**
- * Re-validation après édition d'un cartel de sous-site DÉJÀ approuvé sur le
- * principal. Pilotée par le réglage `subsite_edit_revalidation` :
- *   - 'off'    : ne rien faire — les modifs passent directement (comportement legacy)
- *   - 'strict' : retirer du principal + re-mettre en file de validation superadmin
- * (Le mode 'soft' — rester en ligne + flag « à re-contrôler » — est prévu mais
- * pas encore livré : on traite toute valeur ≠ 'strict' comme 'off'.)
+ * New review after editing a subsite cartel ALREADY approved on the main
+ * site. Driven by the `subsite_edit_revalidation` setting:
+ *   - 'off'    : do nothing — edits go straight through (legacy behaviour)
+ *   - 'strict' : remove from the main site + queue again for superadmin review
+ * (A 'soft' mode — stay online + "to be re-checked" flag — is planned but not
+ * shipped yet: any value other than 'strict' is treated as 'off'.)
  *
- * Retourne `{ cartel, requeued }` : `requeued=true` signale qu'une nouvelle
- * soumission a été créée (pour déclencher la notification superadmin).
+ * Returns `{ cartel, requeued }`: `requeued=true` means a new submission was
+ * created (to trigger the superadmin notification).
  */
 async function maybeRevalidateAfterEdit(existing, updated) {
   if (!updated || !existing) return { cartel: updated, requeued: false };
-  if (!existing.subsite_id) return { cartel: updated, requeued: false };      // pas un cartel de sous-site
-  if (!existing.visible_on_main) return { cartel: updated, requeued: false }; // pas (encore) approuvé sur le principal
+  if (!existing.subsite_id) return { cartel: updated, requeued: false };      // not a subsite cartel
+  if (!existing.visible_on_main) return { cartel: updated, requeued: false }; // not (yet) approved on the main site
   if (!contentChangedForRevalidation(existing, updated)) return { cartel: updated, requeued: false };
 
   const policy = (await SettingModel.get('subsite_edit_revalidation')) || 'off';
@@ -264,9 +264,9 @@ export const CartelController = {
 
   async getAll(req, res) {
     try {
-      // Voit les cartels non publiés (tous statuts) : superadmin, owner, ou
-      // compte « gérer les cartels ». Les exportateurs purs restent sur les
-      // publiés (lecture seule). Le périmètre est borné par resolveSubsiteFilter.
+      // Sees unpublished cartels (any status): superadmin, owner, or an account
+      // with "manage cartels". Export-only accounts stay on published cartels
+      // (read only). The perimeter is bounded by resolveSubsiteFilter.
       const isAdmin = !!req.user && (req.user.can_manage_admin || req.user.can_manage_team || req.user.can_manage_cartels);
       const { category, search, limit, offset } = req.query;
 
@@ -278,9 +278,9 @@ export const CartelController = {
       };
 
       if (!isAdmin) filters.status = 'published';
-      // Toujours inclure les workshops : le frontend en a besoin pour filtrer
-      // l'affichage public des subsites-ateliers (Library/SubsiteFrise matchent
-      // les cartels par appartenance à l'atelier, pas seulement par subsite_id).
+      // Always include workshops: the front end needs them to filter the public
+      // display of workshop subsites (Library/SubsiteFrise match cartels by
+      // workshop membership, not only by subsite_id).
       filters.includeWorkshops = true;
 
       const cartels = await CartelModel.findAll(filters);
@@ -294,7 +294,7 @@ export const CartelController = {
     try {
       const filter = resolveSubsiteFilter(req);
       const cartel = await loadCartelInScope(req.params.id, filter);
-      // Ne pas divulguer l'existence du cartel hors scope
+      // Do not disclose that an out-of-scope cartel exists
       if (!cartel) return res.status(404).json({ error: 'Cartel introuvable' });
       res.json(maskHiddenSubsite(req.user, cartel));
     } catch (err) {
@@ -309,8 +309,8 @@ export const CartelController = {
 
       const targetSubsiteId = resolveTargetSubsiteId(req);
       const body = sanitizeWorkshopFields(req.body, req.user?.can_manage_admin);
-      // Le statut du client est ignoré si l'utilisateur n'est pas autorisé à le choisir
-      // (cf. resolveCreateStatus). Évite qu'un visiteur anonyme poste {status:'published'}.
+      // The client's status is ignored when the user may not choose it
+      // (see resolveCreateStatus). Stops an anonymous visitor posting {status:'published'}.
       body.status = resolveCreateStatus(req, body.status);
       let cartel = await CartelModel.create(
         body,
@@ -318,15 +318,15 @@ export const CartelController = {
         req.submitterIp ?? null,
         targetSubsiteId,
       );
-      // Subsite-atelier : le nouveau cartel rejoint automatiquement l'atelier
-      // source. Sans ça, le cartel serait subsite-owned mais invisible dans la
-      // vue live (filtre via workshop_cartels).
+      // Workshop subsite: the new cartel automatically joins the source
+      // workshop. Otherwise it would be subsite-owned but invisible in the
+      // live view (filtered through workshop_cartels).
       if (req.tenant?.workshop_id) {
         await WorkshopModel.addCartels(req.tenant.workshop_id, [cartel.id]);
       }
       cartel = await maybeAutoSubmitToMain(cartel);
 
-      // Choix du type d'event : anonyme → submission_pending, sinon selon statut
+      // Event type: anonymous → submission_pending, otherwise based on status
       let eventType;
       if (!req.user) eventType = 'cartel.submission_pending';
       else if (cartel.status === 'published') eventType = cartel.subsite_id ? 'cartel.subsite_published' : 'cartel.published';
@@ -355,8 +355,8 @@ export const CartelController = {
 
       const isOwner = existing.created_by === req.user.id;
       const isEditor = req.user.can_manage_admin || req.user.can_manage_cartels;
-      // Owner d'un sous-site : peut modérer tout cartel rattaché à son sous-site,
-      // soit directement (subsite_id) soit via l'atelier source (subsite-atelier).
+      // Subsite owner: may moderate any cartel attached to their subsite,
+      // either directly (subsite_id) or through the source workshop (workshop subsite).
       const isTenantOwnerOfThisCartel = canTenantOwnerEdit(req, existing);
       if (!isOwner && !isEditor && !isTenantOwnerOfThisCartel) {
         return res.status(403).json({ error: 'Non autorisé' });
@@ -368,12 +368,12 @@ export const CartelController = {
       );
       cartel = await maybeAutoSubmitToMain(cartel);
 
-      // Cartel déjà validé sur le principal + modifié → re-validation selon le
-      // réglage `subsite_edit_revalidation` (mode 'strict' = retrait + re-file).
+      // Cartel already approved on the main site + edited → new review depending
+      // on the `subsite_edit_revalidation` setting ('strict' = removal + re-queue).
       const revalidation = await maybeRevalidateAfterEdit(existing, cartel);
       cartel = revalidation.cartel;
 
-      // Si la modif passe le statut à "published", c'est sémantiquement une publication
+      // An update that sets the status to "published" is semantically a publication
       const becamePublished = existing.status !== 'published' && cartel.status === 'published';
       dispatch({
         type: becamePublished
@@ -385,8 +385,8 @@ export const CartelController = {
         payload: { previousStatus: existing.status, status: cartel.status },
       });
 
-      // Re-mise en file après modif d'un cartel validé → prévenir le superadmin
-      // (réutilise l'event de soumission sous-site → principal, déjà câblé aux emails).
+      // Re-queued after editing an approved cartel → notify the superadmin
+      // (reuses the subsite → main submission event, already wired to emails).
       if (revalidation.requeued) {
         dispatch({
           type: 'cartel.subsite_submitted',
@@ -418,7 +418,7 @@ export const CartelController = {
       }
 
       let cartel = await CartelModel.setStatus(req.params.id, status);
-      // Publier un cartel de sous-site → l'envoyer en file de validation principale
+      // Publishing a subsite cartel → send it to the main-site review queue
       cartel = await maybeAutoSubmitToMain(cartel);
 
       const becamePublished = existing.status !== 'published' && cartel.status === 'published';
@@ -444,8 +444,8 @@ export const CartelController = {
       if (!existing) return res.status(404).json({ error: 'Cartel introuvable' });
 
       const isOwner = existing.created_by === req.user.id;
-      // Le cartel est déjà borné au périmètre du compte par loadCartelInScope ;
-      // un gestionnaire de cartels peut donc le supprimer dans ce périmètre.
+      // The cartel is already bounded to the account's perimeter by loadCartelInScope,
+      // so a cartel manager may delete it within that perimeter.
       const isEditor = req.user.can_manage_admin || req.user.can_manage_cartels;
       const isTenantOwnerOfThisCartel = canTenantOwnerEdit(req, existing);
       if (!isOwner && !isEditor && !isTenantOwnerOfThisCartel) {
@@ -466,12 +466,12 @@ export const CartelController = {
   },
 
   /**
-   * Agrégations pour la page Stats admin.
+   * Aggregations for the admin Stats page.
    *
-   * Accessible aux admins (superadmin ou rattachés à un sous-site). Le
-   * superadmin peut filtrer librement par sous-site (?subsiteId=...) ou voir
-   * l'ensemble. Un admin de sous-site est cloué à son propre périmètre peu
-   * importe ce qu'il envoie dans la query, comme dans le reste de l'app.
+   * Available to admins (superadmin or attached to a subsite). The
+   * superadmin can filter freely by subsite (?subsiteId=...) or see
+   * everything. A subsite admin is pinned to their own perimeter whatever
+   * they send in the query, as everywhere else in the app.
    */
   async getStats(req, res) {
     try {
@@ -514,16 +514,16 @@ export const CartelController = {
     }
   },
 
-  // ── Workflow soumission au site principal ──────────────────
+  // ── Submission workflow to the main site ───────────────────
 
-  /** Owner d'un sous-site soumet un cartel publié pour affichage sur le site principal */
+  /** A subsite owner submits a published cartel for display on the main site */
   async submitToMain(req, res) {
     try {
       const filter = resolveSubsiteFilter(req, { anonymousIsMainFeed: false });
       const existing = await loadCartelInScope(req.params.id, filter);
       if (!existing) return res.status(404).json({ error: 'Cartel introuvable' });
 
-      // Un cartel de sous-site uniquement, publié localement
+      // Subsite cartels only, published locally
       if (existing.subsite_id === null) {
         return res.status(400).json({ error: 'Seul un cartel de sous-site peut être soumis au site principal' });
       }
@@ -550,7 +550,7 @@ export const CartelController = {
     }
   },
 
-  /** Owner retire une soumission (annule la demande ou retire un cartel déjà approuvé) */
+  /** The owner withdraws a submission (cancels the request or removes an already approved cartel) */
   async withdrawFromMain(req, res) {
     try {
       const filter = resolveSubsiteFilter(req, { anonymousIsMainFeed: false });
@@ -579,7 +579,7 @@ export const CartelController = {
     }
   },
 
-  /** Superadmin : liste les cartels soumis en attente de décision */
+  /** Superadmin: lists submitted cartels awaiting a decision */
   async listSubmissions(req, res) {
     try {
       const { limit, offset } = req.query;
@@ -613,7 +613,7 @@ export const CartelController = {
     }
   },
 
-  /** Superadmin : rejette une soumission → retire de la file d'attente */
+  /** Superadmin: rejects a submission → removes it from the queue */
   async rejectSubmission(req, res) {
     try {
       const existing = await CartelModel.findById(req.params.id);

@@ -1,24 +1,24 @@
 import { verifyToken } from '../lib/jwt.js';
 
 /**
- * Modèle de permissions v33 (cf. migration_v33). Le req.user est dérivé du
- * payload JWT. Les capacités sont scopées au périmètre du compte
- * (home_subsite_id) ; le superadmin (can_manage_admin) et l'owner
- * (can_manage_team) disposent IMPLICITEMENT des 4 capacités dans leur
- * périmètre — c'est la logique des gardes ci-dessous, pas un flag stocké.
+ * v33 permission model (see migration_v33). req.user is derived from the
+ * JWT payload. Capabilities are scoped to the account's perimeter
+ * (home_subsite_id); the superadmin (can_manage_admin) and the owner
+ * (can_manage_team) IMPLICITLY hold the 4 capabilities within their
+ * perimeter — this is the logic of the guards below, not a stored flag.
  *
- * Contrepartie assumée : les permissions sont lues dans le token (pas de
- * round-trip BDD par requête) → un changement de droits prend effet à la
- * prochaine connexion (durée de vie du token : JWT_EXPIRES_IN).
+ * Accepted trade-off: permissions are read from the token (no database
+ * round trip per request) → a change of rights takes effect at the next
+ * login (token lifetime: JWT_EXPIRES_IN).
  */
 
 /**
- * Normalise un payload JWT décodé vers la forme req.user (modèle v33).
+ * Normalises a decoded JWT payload into the req.user shape (v33 model).
  *
- * Shim de compatibilité : un token émis AVANT le déploiement v33 ne contient
- * pas les nouveaux claims. On les dérive alors des anciens (can_create_cartel,
- * can_publish_cartel, can_export_cartel) pour ne pas casser les sessions en
- * cours. Le `??` ne se déclenche que si le claim v33 est absent (null/undefined).
+ * Compatibility shim: a token issued BEFORE the v33 deployment does not
+ * carry the new claims. They are then derived from the old ones
+ * (can_create_cartel, can_publish_cartel, can_export_cartel) so running
+ * sessions do not break. The `??` only kicks in when the v33 claim is absent (null/undefined).
  */
 function normalizePermissions(decoded) {
   return {
@@ -35,7 +35,7 @@ function normalizePermissions(decoded) {
   };
 }
 
-/** Vérifie le JWT et injecte req.user (échoue en 401 si token absent/invalide). */
+/** Verifies the JWT and sets req.user (401 when the token is missing/invalid). */
 export async function authenticate(req, res, next) {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) {
@@ -50,9 +50,9 @@ export async function authenticate(req, res, next) {
 }
 
 /**
- * Auth optionnelle : tente de décoder le token s'il est présent. N'échoue
- * jamais — req.user reste null si token absent ou invalide. Pour les routes
- * publiques au comportement enrichi pour les comptes connectés.
+ * Optional auth: tries to decode the token when present. Never fails —
+ * req.user stays null when the token is missing or invalid. For public
+ * routes whose behaviour is richer for logged-in accounts.
  */
 export function optionalAuth(req, res, next) {
   const auth = req.headers.authorization;
@@ -67,7 +67,7 @@ export function optionalAuth(req, res, next) {
   next();
 }
 
-/** Garde générique : exige un flag de permission précis. */
+/** Generic guard: requires one specific permission flag. */
 export function require(permission) {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ error: 'Non authentifié' });
@@ -78,14 +78,14 @@ export function require(permission) {
   };
 }
 
-/** Administration générale (superadmin) — comptes, réglages, sous-sites, modération, logs. */
+/** General administration (superadmin) — accounts, settings, subsites, moderation, logs. */
 export const requireAdmin = require('can_manage_admin');
 
 /**
- * Garde de capacité : autorise le superadmin (tout), l'owner (toutes capacités
- * dans son périmètre) OU un compte possédant la capacité demandée. Le PÉRIMÈTRE
- * exact (quels cartels / contenus) est ensuite appliqué dans le contrôleur via
- * home_subsite_id — ce garde ne fait qu'ouvrir la porte de la capacité.
+ * Capability guard: lets through the superadmin (everything), the owner (every
+ * capability within their perimeter) OR an account holding the requested
+ * capability. The exact PERIMETER (which cartels / content) is then applied in
+ * the controller using home_subsite_id — this guard only opens the capability door.
  */
 function allowCapability(predicate, label) {
   return (req, res, next) => {
@@ -95,24 +95,24 @@ function allowCapability(predicate, label) {
   };
 }
 
-/** Gérer les cartels (créer/éditer/publier/archiver) + auto-traduire l'autre langue. */
+/** Manage cartels (create/edit/publish/archive) + auto-translate into the other language. */
 export const requireManageCartels = allowCapability(u => u.can_manage_cartels, 'can_manage_cartels');
 
-/** Exporter une sélection (langues de la BDD). can_export_translated l'inclut. */
+/** Export a selection (database languages). Included in can_export_translated. */
 export const requireExport = allowCapability(u => u.can_export_cartels || u.can_export_translated, 'can_export_cartels');
 
-/** Exporter une sélection traduite vers une langue cible (frise traduite). */
+/** Export a selection translated into a target language (translated timeline). */
 export const requireExportTranslated = allowCapability(u => u.can_export_translated, 'can_export_translated');
 
-/** Traduction unitaire de champs (aide à la rédaction cartels OU contenus). */
+/** Single-field translation (writing aid for cartels OR content). */
 export const requireTranslateFields = allowCapability(u => u.can_manage_cartels || u.can_manage_content, 'traduction de contenu');
 
 /**
- * Gérer les contenus de NIVEAU PRINCIPAL (presse, missions, prestations,
- * boutique, partenaires du site, équipe « à propos » du principal).
- * Autorisé au superadmin OU à un compte RATTACHÉ AU PRINCIPAL (home_subsite_id
- * null) possédant can_manage_content. Un owner de sous-site n'y a pas accès :
- * son périmètre est son propre sous-site (cf. contrôleurs scopés).
+ * Manage MAIN-LEVEL content (press, missions, prestations, shop, site
+ * partners, main-site "about" team).
+ * Allowed to the superadmin OR an account ATTACHED TO THE MAIN SITE
+ * (home_subsite_id null) holding can_manage_content. A subsite owner has no
+ * access: their perimeter is their own subsite (see the scoped controllers).
  */
 export const requireManageContentMain = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Non authentifié' });

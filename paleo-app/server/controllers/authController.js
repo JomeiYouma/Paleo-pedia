@@ -4,7 +4,7 @@ import { signToken } from '../lib/jwt.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
-// ── Schémas de validation ────────────────────────────────────
+// ── Validation schemas ───────────────────────────────────────
 const RegisterSchema = z.object({
   email:    z.string().email('Email invalide'),
   password: z.string().min(8, 'Mot de passe : 8 caractères minimum'),
@@ -22,7 +22,7 @@ const ChangePasswordSchema = z.object({
 
 // ── Helper ───────────────────────────────────────────────────
 
-/** Construit un payload JWT complet avec les permissions */
+/** Builds a full JWT payload with the permissions */
 function buildToken(user) {
   return signToken({
     id:                    user.id,
@@ -38,20 +38,20 @@ function buildToken(user) {
   });
 }
 
-// ── Contrôleur ───────────────────────────────────────────────
+// ── Controller ───────────────────────────────────────────────
 export const AuthController = {
 
   async register(req, res) {
     try {
-      // Durcissement : l'inscription publique est désactivée par défaut. Les
-      // comptes se créent par invitation (page « Gestion d'équipe »). Cette
-      // route reste réactivable via ALLOW_PUBLIC_REGISTRATION="true" si un
-      // parcours d'inscription public devient un jour nécessaire.
+      // Hardening: public sign-up is disabled by default. Accounts are
+      // created by invitation ("Gestion d'équipe" page). This route can be
+      // turned back on with ALLOW_PUBLIC_REGISTRATION="true" if a public
+      // sign-up flow is ever needed.
       if (process.env.ALLOW_PUBLIC_REGISTRATION !== 'true') {
         return res.status(403).json({ error: 'Inscription publique désactivée. Contactez un administrateur.' });
       }
 
-      // 1. Valider le format
+      // 1. Validate the format
       const parsed = RegisterSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0].message });
@@ -59,15 +59,15 @@ export const AuthController = {
 
       const { email, password } = parsed.data;
 
-      // 2. Unicité
+      // 2. Uniqueness
       const existing = await UserModel.findByEmail(email);
       if (existing) return res.status(409).json({ error: 'Email déjà utilisé' });
 
-      // 3. Création — role et permissions forcés par défaut dans UserModel.
-      //    Aucune permission de req.body n'est transmise → anti privilege escalation
+      // 3. Creation — role and permissions forced to defaults in UserModel.
+      //    No permission from req.body is passed on → no privilege escalation
       const user = await UserModel.create({ email, password });
 
-      // 4. JWT avec les permissions réelles issues de la BDD (pas de req.body)
+      // 4. JWT with the real permissions from the database (not from req.body)
       const token = buildToken(user);
       const { password_hash, ...safeUser } = user;
       dispatch({ type: 'auth.register', req, actorId: user.id, actorEmail: user.email, targetId: user.id, summary: user.email });
@@ -79,7 +79,7 @@ export const AuthController = {
 
   async login(req, res) {
     try {
-      // 1. Valider le format
+      // 1. Validate the format
       const parsed = LoginSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0].message });
@@ -87,7 +87,7 @@ export const AuthController = {
 
       const { email, password } = parsed.data;
 
-      // 2. Vérification
+      // 2. Verification
       const user = await UserModel.findByEmail(email);
       if (!user) {
         dispatch({ type: 'auth.login_failed', req, actorEmail: email, summary: email, payload: { reason: 'unknown_email' } });
@@ -100,7 +100,7 @@ export const AuthController = {
         return res.status(401).json({ error: 'Identifiants incorrects' });
       }
 
-      // 3. JWT avec les permissions actuelles (snapshot à la connexion)
+      // 3. JWT with the current permissions (snapshot at login)
       const token = buildToken(user);
       const { password_hash, ...safeUser } = user;
       dispatch({ type: 'auth.login', req, actorId: user.id, actorEmail: user.email, targetId: user.id, summary: user.email });
@@ -114,7 +114,7 @@ export const AuthController = {
     res.json(req.user);
   },
 
-  /** POST /api/auth/change-password — l'utilisateur connecté change SON propre mot de passe. */
+  /** POST /api/auth/change-password — the logged-in user changes THEIR own password. */
   async changePassword(req, res) {
     try {
       const parsed = ChangePasswordSchema.safeParse(req.body);
@@ -123,7 +123,7 @@ export const AuthController = {
       }
       const { current_password, new_password } = parsed.data;
 
-      // req.user vient du token (sans hash) → recharger le compte complet.
+      // req.user comes from the token (no hash) → reload the full account.
       const full = await UserModel.findByEmail(req.user.email);
       if (!full) return res.status(404).json({ error: 'Utilisateur introuvable' });
 

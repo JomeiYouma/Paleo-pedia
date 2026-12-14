@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
-// Permissions v33 (cf. migration_v33). Les anciennes clés ne sont plus acceptées.
+// v33 permissions (see migration_v33). The old keys are no longer accepted.
 const PermissionShape = {
   role:                  z.enum(['contributor', 'editor', 'admin', 'superadmin']).optional(),
   can_manage_cartels:    z.boolean().optional(),
@@ -83,7 +83,7 @@ export const UserController = {
       }
       const user = await UserModel.update(req.params.id, parsed.data);
       if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
-      // On capture les permissions modifiées pour faciliter l'audit
+      // Capture the changed permissions to make auditing easier
       const trackedFields = ['role', 'can_manage_cartels', 'can_export_cartels', 'can_export_translated', 'can_manage_content', 'can_manage_admin', 'can_manage_team', 'home_subsite_id'];
       const changed = Object.fromEntries(
         Object.entries(parsed.data).filter(([k]) => trackedFields.includes(k))
@@ -100,7 +100,7 @@ export const UserController = {
     }
   },
 
-  /** PATCH /api/users/:id/password — un superadmin réinitialise le mot de passe d'un compte. */
+  /** PATCH /api/users/:id/password — a superadmin resets an account's password. */
   async setPassword(req, res) {
     try {
       const parsed = PasswordSchema.safeParse(req.body);

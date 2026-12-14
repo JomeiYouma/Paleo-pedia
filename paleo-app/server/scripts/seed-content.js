@@ -1,26 +1,25 @@
 /**
  * seed-content.js
- * Importe le contenu depuis ../../seed-content/ vers la BDD :
+ * Imports content from ../../seed-content/ into the database:
  *   - team_members (members.json + community.csv)
  *   - press_articles (articles.json + thumbnails)
  *   - prestations (prestations.json + images)
  *   - shop_items (items.json + book covers)
  *
- * Pour chaque entrée avec un fichier local (photo_file / thumbnail_file /
- * image_file), le fichier est copié de seed-content/<sub>/(photos|thumbnails|images)/
- * vers UPLOADS_DIR (= paleo-app/public/images/ en dev, ~/paleo-uploads en prod)
- * en suivant la convention du uploadController (Date-uuid8.ext), et l'URL
- * publique `/api/images/<filename>` est stockée dans le champ correspondant
- * du DB.
+ * For each entry with a local file (photo_file / thumbnail_file /
+ * image_file), the file is copied from seed-content/<sub>/(photos|thumbnails|images)/
+ * to UPLOADS_DIR (= paleo-app/public/images/ in dev, ~/paleo-uploads in prod)
+ * following the uploadController convention (Date-uuid8.ext), and the public
+ * URL `/api/images/<filename>` is stored in the matching database field.
  *
- * Upsert par titre/nom (idempotent : on peut relancer sans dupliquer).
- * Si un asset local est absent et qu'un asset existant en DB existe déjà,
- * on garde l'existant — donc on peut relancer même sans tous les fichiers.
+ * Upsert by title/name (idempotent: can be re-run without duplicates).
+ * When a local asset is missing and the database already holds one, the
+ * existing one is kept — so it can be re-run without every file.
  *
- * Usage : node server/scripts/seed-content.js
+ * Usage: node server/scripts/seed-content.js
  *
- * Prérequis : les 4 migrations (v10–v13) + v14 (prestation.image_path) doivent
- * être exécutées au préalable sur la BDD pointée par .env.
+ * Prerequisite: the database pointed to by .env must already have the schema
+ * (schema_mysql.sql, which includes the former v10–v14 migrations).
  */
 
 import fs from 'fs/promises';
@@ -48,13 +47,13 @@ const stats = {
 
 // ── Helpers ──────────────────────────────────────────────────
 
-/** Copie un fichier depuis seed-content vers UPLOADS_DIR, retourne l'URL publique ou null si manquant. */
+/** Copies a file from seed-content to UPLOADS_DIR; returns the public URL, or null when missing. */
 async function copyAsset(srcPath, label) {
     try {
         const stat = await fs.stat(srcPath);
         if (!stat.isFile()) return null;
     } catch {
-        console.warn(`    ⚠ asset manquant : ${label} (${path.relative(SEED_ROOT, srcPath)})`);
+        console.warn(`    ⚠ missing asset: ${label} (${path.relative(SEED_ROOT, srcPath)})`);
         stats.assets.missing++;
         return null;
     }
@@ -67,13 +66,13 @@ async function copyAsset(srcPath, label) {
     return `/api/images/${filename}`;
 }
 
-/** SELECT … WHERE <field> = ? LIMIT 1 — retourne la row ou null. */
+/** SELECT … WHERE <field> = ? LIMIT 1 — returns the row or null. */
 async function findExisting(table, field, value) {
     const [rows] = await pool.query(`SELECT * FROM ${table} WHERE \`${field}\` = ? LIMIT 1`, [value]);
     return rows[0] ?? null;
 }
 
-/** Parser CSV minimal qui supporte les champs entre guillemets et les virgules embarquées. */
+/** Minimal CSV parser that handles quoted fields and embedded commas. */
 function parseCsv(text) {
     const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
     if (lines.length === 0) return [];
@@ -103,7 +102,7 @@ function parseLine(line) {
     return result;
 }
 
-/** Si new == null mais l'existant a une valeur, on garde l'existant (pour ne pas écraser un asset déjà uploadé). */
+/** If new == null but the existing row has a value, keep it (do not overwrite an already uploaded asset). */
 function keepExistingIfNull(payload, existing, fields) {
     for (const f of fields) {
         if (payload[f] == null && existing[f] != null) payload[f] = existing[f];
@@ -149,7 +148,7 @@ async function seedTeam() {
             await upsert(TeamMemberModel, 'team_members', 'name', m.name, payload, m.name, 'team');
         }
     } catch (e) {
-        if (e.code === 'ENOENT') console.log('  (pas de members.json, skip)');
+        if (e.code === 'ENOENT') console.log('  (no members.json, skipped)');
         else throw e;
     }
 }
@@ -160,7 +159,7 @@ async function seedCommunity() {
     let csv;
     try { csv = await fs.readFile(file, 'utf8'); }
     catch (e) {
-        if (e.code === 'ENOENT') { console.log('  (pas de community.csv, skip)'); return; }
+        if (e.code === 'ENOENT') { console.log('  (no community.csv, skipped)'); return; }
         throw e;
     }
     const rows = parseCsv(csv);
@@ -203,7 +202,7 @@ async function seedPress() {
             await upsert(PressArticleModel, 'press_articles', 'title', a.title, payload, a.title, 'press');
         }
     } catch (e) {
-        if (e.code === 'ENOENT') console.log('  (pas d\'articles.json, skip)');
+        if (e.code === 'ENOENT') console.log('  (no articles.json, skipped)');
         else throw e;
     }
 }
@@ -224,7 +223,7 @@ async function seedPrestations() {
                 bullet_points: p.bullet_points ?? null,
                 image_path,
                 icon_name:     p.icon_name     ?? null,
-                pdf_path:      p.pdf_url       ?? null,  // pdf_url dans le JSON → pdf_path en DB
+                pdf_path:      p.pdf_url       ?? null,  // pdf_url in the JSON → pdf_path in the database
                 pdf_label:     p.pdf_label     ?? null,
                 display_order: p.display_order ?? 0,
                 is_published:  p.is_published !== false,
@@ -232,7 +231,7 @@ async function seedPrestations() {
             await upsert(PrestationModel, 'prestations', 'title', p.title, payload, p.title, 'prestations');
         }
     } catch (e) {
-        if (e.code === 'ENOENT') console.log('  (pas de prestations.json, skip)');
+        if (e.code === 'ENOENT') console.log('  (no prestations.json, skipped)');
         else throw e;
     }
 }
@@ -247,7 +246,7 @@ async function seedShop() {
             if (it.image_file) {
                 image_path = await copyAsset(path.join(SEED_ROOT, 'shop', 'images', it.image_file), it.title);
             } else if (it.image_url) {
-                image_path = it.image_url; // URL externe → stockée telle quelle
+                image_path = it.image_url; // external URL → stored as is
             }
             const payload = {
                 category:     it.category     || 'book',
@@ -264,7 +263,7 @@ async function seedShop() {
             await upsert(ShopItemModel, 'shop_items', 'title', it.title, payload, it.title, 'shop');
         }
     } catch (e) {
-        if (e.code === 'ENOENT') console.log('  (pas d\'items.json, skip)');
+        if (e.code === 'ENOENT') console.log('  (no items.json, skipped)');
         else throw e;
     }
 }
@@ -283,9 +282,9 @@ async function main() {
         console.log('\n──────────────────────────────────────────');
         for (const [group, s] of Object.entries(stats)) {
             if (group === 'assets') {
-                console.log(`📁 assets       : ${s.copied} copiés, ${s.missing} manquants`);
+                console.log(`📁 assets       : ${s.copied} copied, ${s.missing} missing`);
             } else {
-                console.log(`✓ ${group.padEnd(12)} : ${s.created} créés, ${s.updated} mis à jour`);
+                console.log(`✓ ${group.padEnd(12)} : ${s.created} created, ${s.updated} updated`);
             }
         }
         console.log('──────────────────────────────────────────');

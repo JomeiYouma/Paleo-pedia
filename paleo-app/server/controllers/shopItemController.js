@@ -1,14 +1,14 @@
 /**
  * shopItemController.js
- * CRUD des liens vers la boutique externe (livres, jeux, autres) affichés
- * sur la page publique /ouvrages.
- * Lecture publique filtrée à is_published=1 pour les non-admins,
- * tout visible pour les admins via optionalAuth.
+ * CRUD for the links to the external shop (books, games, other) shown on
+ * the public shop page.
+ * Public reads are filtered to is_published=1 for non-admins; admins see
+ * everything through optionalAuth.
  */
 import { ShopItemModel } from '../models/ShopItem.js';
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 export const ShopItemController = {
@@ -58,21 +58,21 @@ export const ShopItemController = {
   },
 
   /**
-   * POST /api/shop-items/:id/checkout-click  (public, sans auth)
-   * Journalise un clic visiteur sur un lien de paiement Stripe. Point d'intérêt
-   * de conversion : on n'a AUCUNE autre trace côté plateforme (le visiteur part
-   * vers buy.stripe.com), et un superadmin peut brancher un email sur ce type.
+   * POST /api/shop-items/:id/checkout-click  (public, no auth)
+   * Logs a visitor click on a Stripe payment link. A conversion signal:
+   * the platform has NO other trace (the visitor leaves for buy.stripe.com),
+   * and a superadmin can hook an email onto this type.
    *
-   * Beacon fire-and-forget : on répond 204 immédiatement, sans bloquer la
-   * navigation vers Stripe. On ne journalise que pour un article existant ET
-   * publié (borne le flood de logs sur des IDs arbitraires). Un clic ≠ un
-   * achat : la conversion réelle reste dans le tableau de bord Stripe.
+   * Fire-and-forget beacon: answers 204 immediately, without blocking the
+   * navigation to Stripe. Only logged for an existing AND published item
+   * (bounds log flooding on arbitrary IDs). A click ≠ a purchase: actual
+   * conversion stays in the Stripe dashboard.
    */
   async recordCheckoutClick(req, res) {
     try {
       const item = await ShopItemModel.findById(req.params.id);
-      // Article inconnu ou non publié : on ignore silencieusement (204) plutôt
-      // que 404, pour ne pas transformer l'endpoint en oracle d'existence.
+      // Unknown or unpublished item: silently ignored (204) rather than 404,
+      // so the endpoint does not become an existence oracle.
       if (!item || !item.is_published) return res.sendStatus(204);
 
       const body = req.body || {};
@@ -80,23 +80,23 @@ export const ShopItemController = {
       const option  = String(body.option  || '').trim().slice(0, 120);
       const price    = String(body.price   || '').trim().slice(0, 40);
       const url      = String(body.url     || '').trim().slice(0, 512);
-      // IP du visiteur (fiable via trust proxy) : sert au récap quotidien
-      // « telle IP a cliqué x fois ». Donnée personnelle → cf. note RGPD EMAILS.md.
+      // Visitor IP (reliable through trust proxy): used by the daily digest
+      // "this IP clicked x times". Personal data → see the GDPR note in EMAILS.md.
       const ip = req.ip || null;
-      // Résumé lisible dans le journal : « Titre — Papier / À domicile ».
+      // Readable summary in the log: "Title — Papier / À domicile".
       const choice = [variant, option].filter(Boolean).join(' / ');
       const summary = choice ? `${item.title} — ${choice}` : (item.title || '');
 
       dispatch({
         type: 'shop_item.checkout_click',
-        // pas de req.user (visiteur anonyme) → actor null, c'est voulu
+        // no req.user (anonymous visitor) → actor null, on purpose
         targetId: item.id,
         summary,
         payload: { title: item.title, category: item.category, variant, option, price, url, ip },
       });
       res.sendStatus(204);
-    } catch (e) {
-      // Un souci de tracking ne doit jamais gêner l'achat : on avale.
+    } catch {
+      // A tracking problem must never get in the way of a purchase: swallow it.
       res.sendStatus(204);
     }
   },

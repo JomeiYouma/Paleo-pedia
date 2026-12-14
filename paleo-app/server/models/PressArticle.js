@@ -1,6 +1,6 @@
 /**
- * PressArticle.js — Modèle MySQL pour les articles de presse affichés
- * sur la page publique /presse.
+ * PressArticle.js — MySQL model for the press articles shown on the
+ * public /presse page.
  */
 import pool from '../lib/db.js';
 
@@ -20,10 +20,10 @@ const ALLOWED_FIELDS = [
 export const PressArticleModel = {
 
   /**
-   * Liste les articles. Par défaut tri par date de publication décroissante
-   * (les plus récents d'abord), puis display_order et created_at.
+   * Lists the articles. Default sort: publication date descending
+   * (newest first), then display_order and created_at.
    * @param {object} [opts]
-   * @param {boolean} [opts.publishedOnly=false] - filtre les articles non publiés
+   * @param {boolean} [opts.publishedOnly=false] - filters out unpublished articles
    */
   async findAll({ publishedOnly = false } = {}) {
     let sql = 'SELECT * FROM press_articles';

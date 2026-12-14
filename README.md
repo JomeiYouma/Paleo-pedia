@@ -1,91 +1,96 @@
-# Paléo-Énergétique — plateforme web
+# Paléo-Énergétique — web platform
 
-Plateforme web du programme de recherche participatif **Paléo-Énergétique**, porté par
-l'association **[Atelier 21](https://www.atelier21.org)**. Le projet exhume des
-**inventions énergétiques oubliées** de l'histoire technique pour inspirer les solutions
-d'aujourd'hui, et les présente sous forme de **cartels** (fiches d'invention) disposés sur
-une **frise chronologique** interactive.
+Web platform of the participatory research programme **Paléo-Énergétique**, run by the
+non-profit **[Atelier 21](https://www.atelier21.org)**. The programme digs up **forgotten
+energy inventions** from the history of technology to inspire today's solutions, and
+presents them as **cartels** (invention records) laid out on an interactive **timeline**.
 
-Ce dépôt contient la **v2** de la plateforme : une application web unique
-(React + Node/Express + MySQL) qui sert **plusieurs vitrines** à partir d'un seul code et
-d'une seule base de données.
+Live: **[paleo-energetique.org](https://paleo-energetique.org)** ·
+**[paleo-pedia.org](https://paleo-pedia.org)**
 
-## Ce que fait la plateforme
+This repository holds **v2** of the platform: a single web application
+(React + Node/Express + MySQL) that serves **several sites** from one codebase and one
+database. Built for Atelier 21 during an internship; client project.
 
-- **Site principal** ([paleo-energetique.org](https://paleo-energetique.org)) — le hub :
-  frise chronologique, carte géolocalisée, arborescence des catégories, pages éditoriales, boutique.
-- **Vitrine Paléo-Pédia** ([paleo-pedia.org](https://paleo-pedia.org)) — présentation de l'écosystème.
-- **Sous-sites thématiques** — chacun sa frise, sa couleur, son équipe ; servis sous
-  `/site/:slug` ou sur un **domaine dédié** (ex. `paleo-h2o.org`, `aero.paleo-energetique.org`).
-- **Frise interactive** — cartels sur un axe du temps (zoom, ouverture sur un cartel au hasard),
-  carte, arborescence catégories/cartels.
-- **Espace d'administration** — création & modération des cartels (deux files de modération),
-  comptes & **permissions scopées**, contenus éditoriaux, catégories/ateliers, partenaires,
-  boutique, journal d'événements + notifications email.
-- **Boutique** — vitrine de produits renvoyant vers des **liens de paiement Stripe**
-  (article → variantes → options d'envoi Mondial Relay), avec pages produit référençables.
-- **Bilingue FR/EN**, avec traduction automatique assistée.
+## Features
 
-Le serveur aiguille selon le **nom d'hôte** de la requête : routage multi-domaines,
-redirections 301/410, `robots`/`sitemap` et aperçus **Open Graph** par contexte.
+- **Main site** ([paleo-energetique.org](https://paleo-energetique.org)) — the hub:
+  timeline, map, category tree, editorial pages, shop.
+- **Paléo-Pédia showcase** ([paleo-pedia.org](https://paleo-pedia.org)) — presentation of the ecosystem.
+- **Thematic subsites** — each with its own timeline, colour and team; served under
+  `/site/:slug` or on a **dedicated domain** (e.g. `paleo-h2o.org`, `aero.paleo-energetique.org`).
+- **Interactive timeline** — cartels on a time axis (zoom, opens on a random cartel),
+  map, category/cartel tree.
+- **Administration area** — cartel creation and moderation (two moderation queues),
+  accounts and **scoped permissions**, editorial content, categories/workshops, partners,
+  shop, event log + email notifications.
+- **Shop** — product showcase linking to **Stripe payment links**
+  (item → variants → Mondial Relay shipping options), with indexable product pages.
+- **Bilingual FR/EN** interface, with assisted machine translation of cartels.
 
-## Structure du dépôt
+The server dispatches on the request **host name**: multi-domain routing,
+301/410 redirects, per-domain `robots`/`sitemap` and per-context **Open Graph** previews.
+
+## Repository layout
 
 ```
 .
-├── paleo-app/                          # L'application (front React + back Node/Express)
-│   ├── src/                            # front React (pages, composants, i18n…)
-│   ├── server/                         # API Express, modèles MySQL, migrations SQL
-│   ├── README.md                       # ▶ démarrage, stack, variables d'env, structure
-│   ├── HEBERGEMENT-INFOMANIAK.md       # setup de production (domaines, DNS, SSL, base)
-│   └── DEPLOY.md                       # runbook de redéploiement
-├── seed-content/                       # données de départ (équipe, presse, boutique…)
-├── Manuel-administration-plateforme.md # manuel superadmin (FR)
-├── Manuel-utilisation-sous-site.md     # manuel propriétaire de sous-site (FR)
-└── Subsite-user-guide.md               # subsite owner manual (EN)
+├── paleo-app/                          # The application (React front + Node/Express back)
+│   ├── src/                            # React front end (pages, components, i18n…)
+│   ├── server/                         # Express API, MySQL models, SQL migrations
+│   ├── README.md                       # ▶ getting started, stack, env vars, code layout
+│   ├── HEBERGEMENT-INFOMANIAK.md       # production setup (domains, DNS, SSL, database)
+│   └── DEPLOY.md                       # redeployment runbook
+├── seed-content/                       # initial content (team, press, shop…)
+├── Manuel-administration-plateforme.md # superadmin manual (FR, for end users)
+├── Manuel-administration-recettes.md   # superadmin how-to recipes (FR, for end users)
+├── Manuel-utilisation-sous-site.md     # subsite owner manual (FR, for end users)
+└── Subsite-user-guide.md               # subsite owner manual (EN, for end users)
 ```
 
-## Démarrer
+## Getting started
 
-L'application vit dans **`paleo-app/`**. Voir **[paleo-app/README.md](paleo-app/README.md)**
-pour le détail (stack complète, variables d'environnement, structure du code).
+The application lives in **`paleo-app/`**. See **[paleo-app/README.md](paleo-app/README.md)**
+for details (full stack, environment variables, database setup, code layout).
 
 ```bash
 cd paleo-app
 npm install
-# créer un fichier .env local (modèle : paleo-app/.env.production.example)
-npm run dev        # front (Vite) + back (Express) en parallèle
+# create a local .env file (template: paleo-app/.env.production.example)
+npm run dev        # front end (Vite) + back end (Express) in parallel
+npm run build      # production build into paleo-app/dist
 ```
 
-Prérequis : **Node.js ≥ 18** et une base **MySQL/MariaDB** accessible.
+Requirements: **Node.js ≥ 18** and a reachable **MySQL/MariaDB** database.
 
 ## Stack
 
-**Front** React 19 + Vite · React Router 6 · i18next (FR/EN) · Three.js / react-three-fiber ·
+**Front end** React 19 + Vite · React Router 6 · i18next (FR/EN) · Three.js / react-three-fiber ·
 Leaflet · D3 + Recharts · jsPDF / JSZip / qrcode.
-**Back** Node.js + Express 4 · MySQL/MariaDB (`mysql2`) · JWT · bcryptjs · multer · nodemailer ·
-OpenAI (traductions). Un **seul process** sert l'API et le build statique en production.
+**Back end** Node.js + Express 4 · MySQL/MariaDB (`mysql2`) · JWT · bcryptjs · multer · nodemailer ·
+OpenAI / DeepL (translations). A **single process** serves both the API and the static build in production.
 
 ## Documentation
 
-| Document | Pour qui / quoi |
+| Document | Audience / topic |
 |---|---|
-| [paleo-app/README.md](paleo-app/README.md) | Démarrer, stack, variables d'environnement, structure du code |
-| [Manuel-administration-plateforme.md](Manuel-administration-plateforme.md) | Manuel complet des **superadmins** (toutes les fonctions) |
-| [Manuel-utilisation-sous-site.md](Manuel-utilisation-sous-site.md) · [Subsite-user-guide.md](Subsite-user-guide.md) | Manuel **propriétaire de sous-site** (FR / EN) |
-| [paleo-app/docs/PERMISSIONS.md](paleo-app/docs/PERMISSIONS.md) | Modèle de **permissions** (capacités scopées au périmètre) |
-| [paleo-app/HEBERGEMENT-INFOMANIAK.md](paleo-app/HEBERGEMENT-INFOMANIAK.md) | **Setup** de production (Infomaniak : domaines, DNS, SSL, base) |
-| [paleo-app/DEPLOY.md](paleo-app/DEPLOY.md) | **Runbook** de redéploiement (git pull → build → redémarrage) |
-| [paleo-app/server/README.md](paleo-app/server/README.md) · [paleo-app/server/EMAILS.md](paleo-app/server/EMAILS.md) | Doc serveur & système d'emails |
+| [paleo-app/README.md](paleo-app/README.md) | Getting started, stack, environment variables, code layout |
+| [paleo-app/docs/PERMISSIONS.md](paleo-app/docs/PERMISSIONS.md) | **Permission** model (capabilities scoped to the account's perimeter) |
+| [paleo-app/HEBERGEMENT-INFOMANIAK.md](paleo-app/HEBERGEMENT-INFOMANIAK.md) | Production **setup** (Infomaniak: domains, DNS, SSL, database) |
+| [paleo-app/DEPLOY.md](paleo-app/DEPLOY.md) | Redeployment **runbook** (git pull → build → restart) |
+| [paleo-app/server/README.md](paleo-app/server/README.md) · [paleo-app/server/EMAILS.md](paleo-app/server/EMAILS.md) | Server docs and email system |
+| [Manuel-administration-plateforme.md](Manuel-administration-plateforme.md) | Full **superadmin** manual (FR, end users) |
+| [Manuel-utilisation-sous-site.md](Manuel-utilisation-sous-site.md) · [Subsite-user-guide.md](Subsite-user-guide.md) | **Subsite owner** manual (FR / EN, end users) |
 
-## Déploiement
+## Deployment
 
-Production sur **Infomaniak** (site Node.js, Node 24). En résumé : `git pull origin main` en
-SSH, puis, selon ce qui a changé, **Build** (front) et/ou **Arrêter → Démarrer** (back) depuis
-le Manager ; les migrations SQL sont jouées à la main en **phpMyAdmin**, **avant** le
-redémarrage. Détail complet : **[paleo-app/DEPLOY.md](paleo-app/DEPLOY.md)**.
+Production runs on **Infomaniak** (Node.js site, Node 24) from the **`main`** branch. Pushing
+to `main` does not deploy by itself: someone runs `git pull origin main` over SSH, then,
+depending on what changed, **Build** (front end) and/or **Stop → Start** (back end) from the
+Infomaniak Manager. SQL migrations are applied by hand in **phpMyAdmin**, **before** the
+restart. Full procedure: **[paleo-app/DEPLOY.md](paleo-app/DEPLOY.md)**.
 
-## Crédits
+## Credits
 
-Programme **Paléo-Énergétique** — association **Atelier 21** (Cédric Carles).
-Développement : Youma.
+**Paléo-Énergétique** programme — **Atelier 21** (Cédric Carles).
+Development: Youma.

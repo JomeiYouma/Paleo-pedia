@@ -1,18 +1,18 @@
 /**
  * loginGuard.js
- * Limiteur anti-force-brute pour /api/auth/login.
+ * Brute-force limiter for /api/auth/login.
  *
- * Même esprit que submissionGuard / uploadGuard : compteur en mémoire par IP,
- * fenêtre glissante. Suffisant en mono-instance (o2switch). Les compteurs sont
- * remis à zéro au redémarrage du serveur — acceptable pour ce besoin.
+ * Same idea as submissionGuard / uploadGuard: in-memory counter per IP,
+ * sliding window. Enough for a single instance. Counters are reset when the
+ * server restarts — acceptable for this purpose.
  *
- * On compte TOUTES les tentatives par IP (succès comme échec) : une connexion
- * normale en fait 1 à 3, donc une limite généreuse ne gêne pas les utilisateurs
- * légitimes tout en bloquant le bourrage d'identifiants.
+ * EVERY attempt per IP is counted (success and failure): a normal login
+ * takes 1 to 3, so a generous limit does not bother legitimate users while
+ * blocking credential stuffing.
  */
 import { dispatchEvent } from '../services/eventDispatcher.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 const WINDOW_MS    = Number(process.env.LOGIN_WINDOW_MS)   || 15 * 60 * 1000; // 15 min
@@ -24,7 +24,7 @@ export function loginRateLimit(req, res, next) {
   const ip = req.ip || 'unknown';
   const now = Date.now();
 
-  // Purge paresseuse pour éviter une croissance non bornée de la Map.
+  // Lazy purge so the Map does not grow without bound.
   if (attempts.size > 10000) {
     for (const [k, v] of attempts) { if (now > v.resetAt) attempts.delete(k); }
   }
@@ -37,8 +37,8 @@ export function loginRateLimit(req, res, next) {
   rec.count += 1;
 
   if (rec.count > MAX_ATTEMPTS) {
-    // Journaliser une seule fois, au franchissement du seuil — pas à chaque
-    // requête suivante de la même fenêtre, sinon une attaque noierait le journal.
+    // Log only once, when the threshold is crossed — not on every following
+    // request in the same window, otherwise an attack would flood the log.
     if (rec.count === MAX_ATTEMPTS + 1) {
       dispatch({ type: 'auth.locked_out', req, actorEmail: req.body?.email ?? null, summary: `IP ${ip}`, payload: { ip, email: req.body?.email ?? null, attempts: rec.count } });
     }

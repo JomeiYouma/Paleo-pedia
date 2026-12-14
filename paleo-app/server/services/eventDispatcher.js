@@ -1,16 +1,16 @@
 /**
  * eventDispatcher.js
- * Point unique de journalisation des événements applicatifs.
+ * Single entry point for logging application events.
  *
- *   - INSERT dans event_logs (toujours)
- *   - Si event_email_config[type].enabled, envoi mail (asynchrone, non-bloquant)
+ *   - INSERT into event_logs (always)
+ *   - If event_email_config[type].enabled, send an email (asynchronous, non-blocking)
  *
- * Conçu pour être appelé en fire-and-forget depuis les contrôleurs :
+ * Meant to be called fire-and-forget from controllers:
  *
  *   dispatchEvent({ type, req, targetId, summary, payload }).catch(() => {});
  *
- * Le dispatcher avale ses propres erreurs (logue la console mais ne propage
- * jamais), pour ne jamais faire échouer l'action métier qu'il instrumente.
+ * The dispatcher swallows its own errors (logs to the console but never
+ * rethrows), so it never fails the business action it instruments.
  */
 
 import { EventLogModel }         from '../models/EventLog.js';
@@ -20,19 +20,19 @@ import { renderEventEmail }      from './emailTemplates.js';
 
 /**
  * @param {object} args
- * @param {string} args.type        - identifiant du type d'événement (cartel.created, etc.)
- * @param {object} [args.req]       - express req (extrait actor depuis req.user)
+ * @param {string} args.type        - event type id (cartel.created, etc.)
+ * @param {object} [args.req]       - express req (actor taken from req.user)
  * @param {string} [args.actorId]
  * @param {string} [args.actorEmail]
  * @param {string} [args.targetId]
  * @param {string} [args.subsiteId]
- * @param {string} [args.summary]   - texte court (titre cartel, email user…)
- * @param {object} [args.payload]   - détails JSON (anciennes/nouvelles valeurs, etc.)
+ * @param {string} [args.summary]   - short text (cartel title, user email…)
+ * @param {object} [args.payload]   - JSON details (old/new values, etc.)
  */
 export async function dispatchEvent({ type, req, actorId, actorEmail, targetId, subsiteId, summary = '', payload = null } = {}) {
   if (!type) return;
 
-  // Extraction actor depuis req.user si fourni
+  // Take the actor from req.user when given
   let aId = actorId ?? null;
   let aEmail = actorEmail ?? null;
   if (req?.user) {
@@ -40,7 +40,7 @@ export async function dispatchEvent({ type, req, actorId, actorEmail, targetId, 
     aEmail = aEmail ?? req.user.email ?? null;
   }
 
-  // 1) Toujours logguer en BDD
+  // 1) Always log to the database
   try {
     await EventLogModel.insert({
       type,
@@ -53,23 +53,23 @@ export async function dispatchEvent({ type, req, actorId, actorEmail, targetId, 
     });
   } catch (err) {
     console.error(`[eventDispatcher] log INSERT failed (${type}) :`, err.message);
-    return; // Si l'INSERT échoue, on ne tente pas le mail (probable souci DB)
+    return; // If the INSERT fails, do not attempt the email (likely a database problem)
   }
 
-  // 2) Email — non bloquant, capture les erreurs en interne
+  // 2) Email — non-blocking, errors caught internally
   try {
     const cfg = await EventEmailConfigModel.get(type);
     if (!cfg || !cfg.enabled || !cfg.recipient) return;
 
-    // Mail dédié si ce type en a un (formulaires, soumissions), sinon le
-    // format générique d'audit.
+    // Dedicated email if this type has one (forms, submissions), otherwise
+    // the generic audit format.
     const tpl = renderEventEmail({ type, summary, payload, actorEmail: aEmail, targetId, subsiteId });
 
     const prefix  = subjectPrefix(cfg.subject_prefix, tpl?.category);
     const subject = `${prefix} ${tpl ? tpl.subject : humanLabel(type) + (summary ? ' — ' + summary : '')}`;
     const text    = tpl ? tpl.text : genericBody({ type, summary, aEmail, targetId, subsiteId, payload });
 
-    // fire-and-forget : on ne await pas pour ne pas bloquer la réponse HTTP
+    // fire-and-forget: not awaited so the HTTP response is not blocked
     sendMail({
       to: cfg.recipient,
       subject,
@@ -85,10 +85,10 @@ export async function dispatchEvent({ type, req, actorId, actorEmail, targetId, 
 const DEFAULT_PREFIX = '[Paléo]';
 
 /**
- * Préfixe du sujet. Un préfixe personnalisé par l'admin (Configuration emails)
- * gagne toujours ; s'il a laissé le défaut, on l'enrichit de la catégorie du
- * template → « [Paléo · Contact] », pour trier d'un coup d'œil dans la boîte.
- * Exporté pour que scripts/preview_emails.js montre le vrai sujet.
+ * Subject prefix. A prefix customised by the admin (Configuration emails)
+ * always wins; when left at the default, the template's category is added
+ * → "[Paléo · Contact]", to sort at a glance in the inbox.
+ * Exported so scripts/preview_emails.js shows the real subject.
  */
 export function subjectPrefix(configured, category) {
   const p = String(configured || '').trim();
@@ -96,7 +96,7 @@ export function subjectPrefix(configured, category) {
   return category ? `[Paléo · ${category}]` : DEFAULT_PREFIX;
 }
 
-/** Format générique : exhaustif pour l'audit, sans prétention de lisibilité. */
+/** Generic format: exhaustive for auditing, no claim to readability. */
 function genericBody({ type, summary, aEmail, targetId, subsiteId, payload }) {
   return [
     `Événement : ${type}`,
@@ -110,7 +110,7 @@ function genericBody({ type, summary, aEmail, targetId, subsiteId, payload }) {
   ].filter(Boolean).join('\n');
 }
 
-/** Convertit "cartel.published" en "Cartel published" pour le sujet du mail. */
+/** Turns "cartel.published" into "Cartel published" for the email subject. */
 function humanLabel(type) {
   const [scope, action] = String(type).split('.');
   if (!action) return type;

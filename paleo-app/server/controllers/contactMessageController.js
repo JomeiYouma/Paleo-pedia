@@ -1,8 +1,8 @@
 /**
  * contactMessageController.js
- * Soumission publique du formulaire /contact. Validation simple +
- * honeypot anti-bot, puis dispatchEvent pour journaliser + notifier
- * par email selon la config.
+ * Public submission of the /contact form. Simple validation + anti-bot
+ * honeypot, then dispatchEvent to log + notify by email according to the
+ * configuration.
  */
 import { ContactMessageModel } from '../models/ContactMessage.js';
 import { dispatchEvent }       from '../services/eventDispatcher.js';
@@ -15,7 +15,7 @@ export const ContactMessageController = {
     try {
       const body = req.body || {};
 
-      // Honeypot : un humain ne remplit pas ce champ caché.
+      // Honeypot: a human does not fill in this hidden field.
       if (typeof body.website === 'string' && body.website.trim() !== '') {
         return res.status(400).json({ error: 'Requête invalide.' });
       }

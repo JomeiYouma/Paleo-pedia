@@ -1,5 +1,5 @@
 /**
- * Partner.js — Modèle MySQL pour les partenaires
+ * Partner.js — MySQL model for partners
  */
 import pool from '../lib/db.js';
 import { SettingModel } from './Setting.js';
@@ -7,11 +7,11 @@ import { SettingModel } from './Setting.js';
 export const PartnerModel = {
 
   /**
-   * Récupère les partenaires selon un filtre :
-   *   - 'all'            → tous (superadmin uniquement)
-   *   - { id: X }        → pool public + exclusifs du sous-site X
-   *   - 'public_pool'    → uniquement pool public (owner_subsite_id IS NULL)
-   * Par défaut 'all' — les contrôleurs doivent restreindre explicitement.
+   * Fetches partners according to a filter:
+   *   - 'all'            → every partner (superadmin only)
+   *   - { id: X }        → public pool + exclusives of subsite X
+   *   - 'public_pool'    → public pool only (owner_subsite_id IS NULL)
+   * Defaults to 'all' — controllers must restrict explicitly.
    */
   async findAll({ subsiteFilter = 'all' } = {}) {
     let sql = 'SELECT * FROM partners';
@@ -27,7 +27,7 @@ export const PartnerModel = {
     return rows;
   },
 
-  /** Partenaires marqués comme obligatoires (affichés sur tous les sous-sites) */
+  /** Partners flagged as mandatory (shown on every subsite) */
   async findMandatory() {
     const [rows] = await pool.query(
       'SELECT * FROM partners WHERE is_mandatory = 1 ORDER BY name ASC'

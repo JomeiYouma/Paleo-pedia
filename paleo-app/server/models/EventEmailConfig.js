@@ -2,9 +2,9 @@ import { query } from '../lib/db.js';
 
 /**
  * EventEmailConfig
- * Une ligne par type d'événement. Contrôle si un email est envoyé,
- * vers qui, avec quel préfixe de sujet, et si l'en-tête X-Spam est ajouté.
- * Le seed initial est fait dans la migration v8 / schema_mysql.sql.
+ * One row per event type. Controls whether an email is sent, to whom, with
+ * which subject prefix, and whether the X-Spam header is added.
+ * The initial seed lives in schema_mysql.sql (formerly the v8 migration).
  */
 export const EventEmailConfigModel = {
   async getAll() {
@@ -23,8 +23,8 @@ export const EventEmailConfigModel = {
   },
 
   /**
-   * Met à jour une config (par type). Crée la ligne si elle n'existe pas.
-   * Champs autorisés : enabled, recipient, mark_as_spam, subject_prefix.
+   * Updates one configuration (by type). Creates the row if it does not exist.
+   * Allowed fields: enabled, recipient, mark_as_spam, subject_prefix.
    */
   async upsert(type, { enabled, recipient, mark_as_spam, subject_prefix }) {
     await query(
@@ -47,16 +47,16 @@ export const EventEmailConfigModel = {
   },
 
   /**
-   * Met à jour le destinataire de TOUS les types en une seule requête.
-   * Ne touche pas aux autres colonnes (enabled, mark_as_spam, subject_prefix
-   * sont préservés). Utilisé par le formulaire "appliquer à tous".
+   * Updates the recipient of EVERY type in a single query.
+   * Leaves the other columns alone (enabled, mark_as_spam, subject_prefix are
+   * kept). Used by the "apply to all" form.
    * @param {string} recipient
-   * @returns {Promise<number>} nombre de lignes modifiées
+   * @returns {Promise<number>} number of updated rows
    */
   async bulkSetRecipient(recipient) {
     const value = String(recipient || '').slice(0, 255);
-    // query() retourne { rows: [okPacket] } pour un UPDATE
-    // (cf. lib/db.js qui wrappe le résultat non-tableau dans [resultat]).
+    // query() returns { rows: [okPacket] } for an UPDATE
+    // (lib/db.js wraps a non-array result into [result]).
     const { rows } = await query(
       'UPDATE event_email_config SET recipient = ?',
       [value]

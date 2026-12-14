@@ -1,13 +1,13 @@
 /**
  * mailer.js
- * Wrapper nodemailer + transport SMTP partagé.
- * Configuration via .env :
- *   MAIL_SMTP_HOST, MAIL_SMTP_PORT (par défaut 587), MAIL_SMTP_SECURE (true|false),
+ * nodemailer wrapper + shared SMTP transport.
+ * Configuration through .env:
+ *   MAIL_SMTP_HOST, MAIL_SMTP_PORT (default 587), MAIL_SMTP_SECURE (true|false),
  *   MAIL_SMTP_USER, MAIL_SMTP_PASS,
- *   MAIL_FROM (ex: '"Paléo" <hello@atelier21.org>')
+ *   MAIL_FROM (e.g. '"Paléo" <hello@atelier21.org>')
  *
- * Si la config SMTP est incomplète, sendMail() est un no-op (warn dans la console).
- * Cela évite de planter l'app en dev quand aucun serveur SMTP n'est configuré.
+ * When the SMTP configuration is incomplete, sendMail() is a no-op (console warning).
+ * This keeps the app from crashing in dev when no SMTP server is configured.
  */
 
 import nodemailer from 'nodemailer';
@@ -24,10 +24,10 @@ function getTransporter() {
 
   if (!host || !user || !pass) {
     if (!warnedMissing) {
-      console.warn('[mailer] SMTP non configuré (MAIL_SMTP_HOST/USER/PASS manquants). Les emails ne seront pas envoyés.');
+      console.warn('[mailer] SMTP not configured (MAIL_SMTP_HOST/USER/PASS missing). Emails will not be sent.');
       warnedMissing = true;
     }
-    transporterCache = false;  // false = pas de transport, mais on ne re-warn pas
+    transporterCache = false;  // false = no transport, but do not warn again
     return false;
   }
 
@@ -42,22 +42,22 @@ function getTransporter() {
 }
 
 /**
- * Envoie un email. Async fire-and-forget : ne rejette jamais (capture en interne).
+ * Sends an email. Async fire-and-forget: never rejects (errors caught internally).
  * @param {object} args
  * @param {string} args.to
  * @param {string} args.subject
  * @param {string} args.text
  * @param {string} [args.html]
- * @param {string|{name:string,address:string}} [args.replyTo] - adresse de réponse
- * @param {boolean} [args.markAsSpam] - ajoute X-Spam-Flag: YES (utile pour règles de tri)
+ * @param {string|{name:string,address:string}} [args.replyTo] - reply-to address
+ * @param {boolean} [args.markAsSpam] - adds X-Spam-Flag: YES (handy for sorting rules)
  */
 export async function sendMail({ to, subject, text, html, replyTo, markAsSpam = false }) {
   const transporter = getTransporter();
   if (!transporter) {
-    // Bruyant volontairement : un envoi demandé mais impossible doit laisser une
-    // trace. Le warning au démarrage passe inaperçu et une notification perdue
-    // en silence peut le rester des mois.
-    console.error(`[mailer] Envoi ignoré, SMTP non configuré : « ${subject} » → ${to}`);
+    // Deliberately loud: a send that was requested but cannot happen must leave
+    // a trace. The startup warning goes unnoticed and a notification lost in
+    // silence can stay lost for months.
+    console.error(`[mailer] Send skipped, SMTP not configured: "${subject}" → ${to}`);
     return { skipped: true };
   }
   if (!to) return { skipped: true };
@@ -79,10 +79,10 @@ export async function sendMail({ to, subject, text, html, replyTo, markAsSpam = 
     });
     return { sent: true, messageId: info.messageId };
   } catch (err) {
-    console.error('[mailer] Échec envoi :', err.message);
+    console.error('[mailer] Send failed:', err.message);
     return { error: err.message };
   }
 }
 
-/** Pour tests : reset le cache (force re-lecture des env vars). */
+/** For tests: resets the cache (forces the env vars to be read again). */
 export function _resetTransporter() { transporterCache = null; warnedMissing = false; }

@@ -1,17 +1,17 @@
 /**
  * send_click_digest.js
- * Envoi MANUEL du récapitulatif des clics boutique (test, ou cron externe
- * optionnel si on préfère ne pas dépendre du planificateur in-process).
+ * MANUAL send of the shop click digest (testing, or an optional external
+ * cron if the in-process scheduler is not wanted).
  *
- * Usage :
- *   node server/scripts/send_click_digest.js            # fenêtre = 24 dernières heures
- *   node server/scripts/send_click_digest.js --hours=48 # fenêtre personnalisée
- *   node server/scripts/send_click_digest.js --to=me@ex.org  # force le destinataire
+ * Usage:
+ *   node server/scripts/send_click_digest.js            # window = last 24 hours
+ *   node server/scripts/send_click_digest.js --hours=48 # custom window
+ *   node server/scripts/send_click_digest.js --to=me@ex.org  # override the recipient
  *
- * Contrairement au scheduler, ce script IGNORE l'heure d'envoi et le garde
- * anti-doublon (last_sent) : il tente l'envoi immédiatement. Il respecte quand
- * même « rien à envoyer si aucun clic ». Le destinataire par défaut = celui
- * configuré (shop_click_digest_recipient) ; --to le surcharge.
+ * Unlike the scheduler, this script IGNORES the sending hour and the
+ * duplicate guard (last_sent): it tries to send right away. It still
+ * honours "nothing to send if there is no click". The default recipient is
+ * the configured one (shop_click_digest_recipient); --to overrides it.
  */
 import 'dotenv/config';
 import { getDigestConfig, sendClickDigest } from '../services/clickDigest.js';
@@ -36,13 +36,13 @@ if (!recipient) {
 const until = new Date();
 const since = new Date(until.getTime() - Math.max(1, hours) * 60 * 60 * 1000);
 
-console.log(`Fenêtre : ${since.toISOString()} → ${until.toISOString()}`);
+console.log(`Window: ${since.toISOString()} → ${until.toISOString()}`);
 console.log(`Destinataire : ${recipient}`);
 
 const result = await sendClickDigest({ since, until, recipient });
 
-if (result.skipped) console.log('Ignoré :', result.skipped);
-else if (!result.sent) console.log('Aucun clic sur la période — aucun email envoyé.');
-else console.log(`✅ Email envoyé : ${result.clicks} clic(s), ${result.ips} IP.`);
+if (result.skipped) console.log('Skipped:', result.skipped);
+else if (!result.sent) console.log('No click in the period — no email sent.');
+else console.log(`✅ Email sent: ${result.clicks} click(s), ${result.ips} IP(s).`);
 
 process.exit(0);

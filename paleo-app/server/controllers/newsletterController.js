@@ -1,17 +1,17 @@
 /**
  * newsletterController.js
- * Inscription publique à la newsletter, relayée vers Sendy (auto-hébergé) via
- * son API POST /subscribe. On passe par un proxy serveur plutôt que par un
- * POST direct navigateur → Sendy pour :
- *   - ne pas exposer l'ID de liste Sendy au client ;
- *   - éviter le blocage CORS (Sendy ne renvoie pas d'en-tête CORS, le
- *     navigateur ne pourrait pas lire la réponse) ;
- *   - réutiliser le honeypot anti-bot du reste du site.
+ * Public newsletter sign-up, relayed to Sendy (self-hosted) through its
+ * POST /subscribe API. A server proxy is used rather than a direct browser
+ * → Sendy POST in order to:
+ *   - keep the Sendy list ID away from the client;
+ *   - avoid CORS blocking (Sendy sends no CORS header, so the browser could
+ *     not read the response);
+ *   - reuse the site's anti-bot honeypot.
  *
- * Configuration via variables d'environnement :
- *   - SENDY_URL     : racine de l'installation Sendy (sans slash final)
- *   - SENDY_LIST_ID : ID de la liste (Sendy → « View all lists » → colonne ID)
- * Si l'une manque, l'endpoint répond 503 (non configuré) sans planter.
+ * Configuration through environment variables:
+ *   - SENDY_URL     : root of the Sendy installation (no trailing slash)
+ *   - SENDY_LIST_ID : list ID (Sendy → "View all lists" → ID column)
+ * If either is missing, the endpoint answers 503 (not configured) without crashing.
  */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -22,7 +22,7 @@ export const NewsletterController = {
     try {
       const body = req.body || {};
 
-      // Honeypot : un humain ne remplit pas ce champ caché.
+      // Honeypot: a human does not fill in this hidden field.
       if (typeof body.website === 'string' && body.website.trim() !== '') {
         return res.status(400).json({ error: 'Requête invalide.' });
       }
@@ -38,14 +38,14 @@ export const NewsletterController = {
       const listId   = process.env.SENDY_LIST_ID || '';
       const apiKey   = process.env.SENDY_API_KEY || '';
       if (!sendyUrl || !listId) {
-        console.error('[newsletter] SENDY_URL ou SENDY_LIST_ID manquant : inscription impossible.');
+        console.error('[newsletter] SENDY_URL or SENDY_LIST_ID missing: sign-up unavailable.');
         return res.status(503).json({ error: "L'inscription à la newsletter n'est pas encore configurée." });
       }
 
-      // API Sendy : POST /subscribe. `boolean=true` demande une réponse en
-      // texte brut ("1" = succès, sinon un message d'erreur) plutôt qu'une
-      // redirection HTML vers la page « merci ». En mode API, Sendy exige aussi
-      // la clé d'API (SENDY_API_KEY) sur cet endpoint.
+      // Sendy API: POST /subscribe. `boolean=true` asks for a plain-text
+      // answer ("1" = success, otherwise an error message) rather than an
+      // HTML redirect to the "thank you" page. In API mode Sendy also
+      // requires the API key (SENDY_API_KEY) on this endpoint.
       const params = new URLSearchParams({ email, list: listId, boolean: 'true' });
       if (name)   params.set('name', name);
       if (apiKey) params.set('api_key', apiKey);
@@ -60,28 +60,28 @@ export const NewsletterController = {
         });
         sendyText = (await r.text()).trim();
       } catch (e) {
-        console.error('[newsletter] Sendy injoignable :', e.message);
+        console.error('[newsletter] Sendy unreachable:', e.message);
         return res.status(502).json({ error: 'Service de newsletter momentanément indisponible.' });
       }
 
-      // Réponses Sendy (boolean=true) : "1"/"true" = succès. « Already
-      // subscribed. » = déjà inscrit → on le traite comme un succès idempotent.
+      // Sendy answers (boolean=true): "1"/"true" = success. "Already
+      // subscribed." = already signed up → treated as an idempotent success.
       const ok      = sendyText === '1' || sendyText.toLowerCase() === 'true';
       const already = /already subscribed/i.test(sendyText);
       if (ok || already) {
         return res.status(200).json({ ok: true, already });
       }
 
-      // Erreurs de configuration (clé d'API absente/invalide, mauvais list ID) :
-      // ce n'est pas la faute du visiteur → 503 « pas configuré » + log pour
-      // l'admin, plutôt qu'un message technique affiché dans le formulaire.
+      // Configuration errors (missing/invalid API key, wrong list ID): not
+      // the visitor's fault → 503 "not configured" + a log for the admin,
+      // rather than a technical message shown in the form.
       if (/api key|invalid list id/i.test(sendyText)) {
-        console.error('[newsletter] Config Sendy invalide :', sendyText);
+        console.error('[newsletter] Invalid Sendy config:', sendyText);
         return res.status(503).json({ error: "L'inscription à la newsletter n'est pas encore configurée." });
       }
 
-      // Sinon Sendy renvoie un message destiné au visiteur ("Invalid email
-      // address.", "Some fields are missing.", …). On le remonte tel quel.
+      // Otherwise Sendy returns a message meant for the visitor ("Invalid email
+      // address.", "Some fields are missing.", …), passed through as is.
       return res.status(400).json({ error: sendyText || 'Inscription impossible.' });
     } catch (e) {
       res.status(e.status || 500).json({ error: e.message });

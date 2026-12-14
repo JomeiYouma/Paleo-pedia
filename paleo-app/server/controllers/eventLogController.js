@@ -1,12 +1,12 @@
 /**
  * eventLogController.js
- * Routes admin :
- *   GET    /api/logs                  → liste paginée + filtrable
- *   GET    /api/logs/types            → types distincts présents (filtre UI)
- *   GET    /api/logs/email-config     → config email par type
- *   PATCH  /api/logs/email-config/:type → modifier la config d'un type
+ * Admin routes:
+ *   GET    /api/logs                  → paginated, filterable list
+ *   GET    /api/logs/types            → distinct types present (UI filter)
+ *   GET    /api/logs/email-config     → email configuration per type
+ *   PATCH  /api/logs/email-config/:type → change one type's configuration
  *
- * Toutes les routes sont superadmin only (requireAdmin).
+ * Every route is superadmin only (requireAdmin).
  */
 
 import { EventLogModel }         from '../models/EventLog.js';
@@ -14,14 +14,14 @@ import { EventEmailConfigModel } from '../models/EventEmailConfig.js';
 import { dispatchEvent }         from '../services/eventDispatcher.js';
 import { getDigestConfig, setDigestConfig } from '../services/clickDigest.js';
 
-// Helper local : journalisation fire-and-forget (jamais bloquante).
+// Local helper: fire-and-forget logging (never blocking).
 const dispatch = (args) => { dispatchEvent(args).catch(() => {}); };
 
 export const EventLogController = {
   async list(req, res) {
     try {
       const { type, types, actorId, subsiteId, q, since, limit, offset } = req.query;
-      // Accepte type=foo OU types=foo,bar
+      // Accepts type=foo OR types=foo,bar
       let typeList;
       if (type) typeList = [type];
       else if (types) typeList = String(types).split(',').map(s => s.trim()).filter(Boolean);
@@ -79,14 +79,14 @@ export const EventLogController = {
   /**
    * PATCH /api/logs/email-config
    * Body: { recipient: string }
-   * Met à jour le destinataire pour TOUS les types en un seul UPDATE.
-   * Les autres colonnes (enabled, mark_as_spam, subject_prefix) sont préservées.
+   * Updates the recipient of EVERY type in a single UPDATE.
+   * The other columns (enabled, mark_as_spam, subject_prefix) are kept.
    */
   async bulkUpdateRecipient(req, res) {
     try {
       const recipient = String(req.body?.recipient ?? '').trim();
-      // Pas de validation stricte d'email côté serveur : on autorise vide
-      // (= retirer le destinataire partout) et on laisse le mailer gérer.
+      // No strict server-side email validation: empty is allowed
+      // (= remove the recipient everywhere) and the mailer deals with it.
       const affected = await EventEmailConfigModel.bulkSetRecipient(recipient);
       dispatch({ type: 'event_email_config.updated', req, summary: 'destinataire global', payload: { recipient, affected } });
       const items = await EventEmailConfigModel.getAll();
@@ -98,7 +98,7 @@ export const EventLogController = {
 
   /**
    * GET /api/logs/click-digest
-   * Config du récap quotidien des clics boutique (settings, pas un type d'event).
+   * Configuration of the daily shop click digest (settings, not an event type).
    */
   async getClickDigest(req, res) {
     try {

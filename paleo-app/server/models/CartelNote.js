@@ -1,9 +1,9 @@
 /**
- * CartelNote.js — Notes admin internes attachées à un cartel.
+ * CartelNote.js — Internal admin notes attached to a cartel.
  *
- * Append-only en pratique : la suppression est autorisée (entre admins de
- * confiance) mais il n'y a pas d'édition. `author_email` est un snapshot
- * conservé même si l'utilisateur est supprimé (FK SET NULL sur author_id).
+ * Append-only in practice: deletion is allowed (between trusted admins) but
+ * there is no editing. `author_email` is a snapshot kept even when the user
+ * is deleted (FK SET NULL on author_id).
  */
 import { query } from '../lib/db.js';
 import { randomUUID } from 'crypto';

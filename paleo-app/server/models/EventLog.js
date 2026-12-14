@@ -2,19 +2,19 @@ import { query } from '../lib/db.js';
 
 /**
  * EventLog
- * Une ligne par événement applicatif (création/modif/suppression de cartels,
- * users, subsites, etc.). Sert à la fois de journal d'audit et de
- * déclencheur d'emails (via event_email_config + eventDispatcher).
+ * One row per application event (creating/updating/deleting cartels,
+ * users, subsites, etc.). Serves both as the audit log and as the email
+ * trigger (through event_email_config + eventDispatcher).
  */
 export const EventLogModel = {
   /**
-   * Insère une ligne. Renvoie l'id inséré.
-   * Tous les champs sauf `type` sont optionnels.
+   * Inserts a row. Returns the inserted id.
+   * Every field except `type` is optional.
    */
   async insert({ type, actorId = null, actorEmail = null, subsiteId = null, targetId = null, summary = '', payload = null }) {
-    // MariaDB ne supporte pas `CAST(? AS JSON)` — son type JSON est un alias
-    // de LONGTEXT avec validation. On passe la chaîne JSON directement, le
-    // moteur valide à l'INSERT. Compatible MySQL 8 et MariaDB 10+.
+    // MariaDB does not support `CAST(? AS JSON)` — its JSON type is an alias
+    // of LONGTEXT with validation. The JSON string is passed as is and the
+    // engine validates it on INSERT. Works with MySQL 8 and MariaDB 10+.
     const { rows } = await query(
       `INSERT INTO event_logs
          (type, actor_id, actor_email, subsite_id, target_id, summary, payload)
@@ -33,12 +33,12 @@ export const EventLogModel = {
   },
 
   /**
-   * Liste paginée + filtrable.
+   * Paginated, filterable list.
    * @param {object} opts
-   * @param {string[]} [opts.types]       - filtre OR sur type
+   * @param {string[]} [opts.types]       - OR filter on type
    * @param {string}   [opts.actorId]
    * @param {string}   [opts.subsiteId]
-   * @param {string}   [opts.q]           - recherche dans summary
+   * @param {string}   [opts.q]           - search in summary
    * @param {string}   [opts.since]       - ISO datetime
    * @param {number}   [opts.limit=100]
    * @param {number}   [opts.offset=0]
@@ -70,14 +70,14 @@ export const EventLogModel = {
     return {
       items: rows.map(r => ({
         ...r,
-        // mysql2 peut renvoyer JSON soit comme objet (driver récent) soit comme string
+        // mysql2 may return JSON either as an object (recent driver) or as a string
         payload: typeof r.payload === 'string' ? safeJsonParse(r.payload) : r.payload,
       })),
       total: totalRows[0]?.n ?? 0,
     };
   },
 
-  /** Liste distincte des types présents dans event_logs (utile pour le filtre UI). */
+  /** Distinct list of the types present in event_logs (for the UI filter). */
   async distinctTypes() {
     const { rows } = await query('SELECT DISTINCT type FROM event_logs ORDER BY type');
     return rows.map(r => r.type);

@@ -1,9 +1,9 @@
 /**
  * exportController.js
- * GET /api/export?ids=id1,id2,...  (ou sans ids = tous les publiés)
- * Génère une archive ZIP contenant :
- *   cartels.json  — données complètes des cartels sélectionnés
- *   images/       — copies des images référencées
+ * GET /api/export?ids=id1,id2,...  (or without ids = every published cartel)
+ * Builds a ZIP archive containing:
+ *   cartels.json  — full data of the selected cartels
+ *   images/       — copies of the referenced images
  */
 
 import JSZip from 'jszip';
@@ -14,11 +14,11 @@ import { resolveCartelExportScope, cartelMatchesExportScope } from '../middlewar
 import { UPLOADS_DIR, LEGACY_UPLOADS_DIR } from './uploadController.js';
 
 /**
- * Charge les cartels d'un export en RESTANT dans le périmètre du compte
- * (modèle v33) : un exportateur de sous-site ne récupère que ses cartels,
- * un compte principal que les cartels du principal, le superadmin tout.
- *   - ids fournis  → on charge ces ids puis on écarte ceux hors périmètre.
- *   - sans ids     → tous les cartels du périmètre (statut filtrable).
+ * Loads an export's cartels STAYING within the account's perimeter
+ * (v33 model): a subsite exporter only gets their cartels, a main-site
+ * account only the main site's cartels, the superadmin everything.
+ *   - ids given    → load those ids then drop the out-of-perimeter ones.
+ *   - no ids       → every cartel in the perimeter (status filterable).
  */
 async function loadCartelsInScope(req, { ids, status } = {}) {
   const scope = resolveCartelExportScope(req);
@@ -50,11 +50,11 @@ function classifyImagePath(imagePath) {
 
 export const ExportController = {
   /**
-   * GET /api/export/image-check — audit des image_path avant export.
-   * Par défaut on n'inspecte que les cartels `published` : les brouillons et
-   * propositions en attente ne partent pas à l'export, donc leurs images
-   * cassées pollueraient le modal. Override : ?ids=a,b,c pour une sélection
-   * précise, ou ?status=all pour auditer tout le stock.
+   * GET /api/export/image-check — audit of image_path values before an export.
+   * By default only `published` cartels are inspected: drafts and pending
+   * proposals are not exported, so their broken images would clutter the
+   * modal. Override: ?ids=a,b,c for a precise selection, or ?status=all to
+   * audit the whole stock.
    */
   async imageCheck(req, res) {
     try {
@@ -86,7 +86,7 @@ export const ExportController = {
     try {
       const idsParam = req.query.ids;
       const idList = idsParam ? idsParam.split(',').map(s => s.trim()).filter(Boolean) : null;
-      // Par défaut : tous les publiés DU PÉRIMÈTRE du compte.
+      // Default: every published cartel IN the account's PERIMETER.
       const cartels = await loadCartelsInScope(req, { ids: idList, status: 'published' });
 
       if (!cartels.length) {
@@ -96,13 +96,13 @@ export const ExportController = {
       const zip = new JSZip();
       const imgFolder = zip.folder('images');
 
-      // Pour chaque cartel, inclure l'image si elle est locale
+      // For each cartel, include the image when it is local
       const exportData = cartels.map(c => {
         const cleanedImagePath = c.image_path || '';
 
-        // Tenter d'inclure l'image dans le ZIP
+        // Try to include the image in the ZIP
         if (cleanedImagePath) {
-          // Extraire le nom de fichier de l'URL /api/images/<filename>
+          // Extract the file name from the /api/images/<filename> URL
           const filename = path.basename(cleanedImagePath);
           const localPaths = [
             path.join(UPLOADS_DIR, filename),

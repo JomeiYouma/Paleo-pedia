@@ -1,32 +1,32 @@
 /**
- * socialMeta.js — balises Open Graph / Twitter injectées côté serveur.
+ * socialMeta.js — Open Graph / Twitter tags injected on the server.
  *
- * Un SPA pose ses balises meta en JavaScript, que les crawlers des réseaux
- * sociaux (LinkedIn, Facebook, WhatsApp, Discord…) n'exécutent PAS : ils ne
- * lisent que le HTML brut servi par Express. Sans injection, toute page —
- * quel que soit le domaine — hérite des balises génériques de index.html
- * (« Paléo-Énergétique » + bannière du museum). D'où l'aperçu erroné quand on
- * partage un lien de sous-site (ex. paleo-h2o.org/frise).
+ * A SPA sets its meta tags in JavaScript, which social network crawlers
+ * (LinkedIn, Facebook, WhatsApp, Discord…) do NOT run: they only read the
+ * raw HTML served by Express. Without injection, every page — whatever the
+ * domain — inherits the generic tags of index.html ("Paléo-Énergétique" +
+ * museum banner). Hence the wrong preview when sharing a subsite link
+ * (e.g. paleo-h2o.org/frise).
  *
- * On résout donc le contexte de la requête et on réécrit les balises :
- *   - page cartel (/cartel/:id, /site/:slug/cartel/:id) → infos du cartel,
- *     signées par son sous-site s'il en a un ;
- *   - page d'un sous-site (host dédié comme paleo-h2o.org, OU /site/:slug/…)
- *     → identité du sous-site (nom, description, logo) ;
- *   - sinon → les balises par défaut de index.html (site principal).
+ * So the request context is resolved and the tags are rewritten:
+ *   - cartel page (/cartel/:id, /site/:slug/cartel/:id) → cartel details,
+ *     signed by its subsite if it has one;
+ *   - subsite page (dedicated host such as paleo-h2o.org, OR /site/:slug/…)
+ *     → subsite identity (name, description, logo);
+ *   - otherwise → the default tags of index.html (main site).
  */
 import { SubsiteModel } from '../models/Subsite.js';
 import { CartelModel } from '../models/Cartel.js';
 import { ShopItemModel } from '../models/ShopItem.js';
-// Single source of truth du mapping host → slug de sous-site (cf. App.jsx qui
-// s'en sert pour le routing). Le fichier est pur (aucun import, gardes window)
-// donc importable tel quel côté Node.
+// Single source of truth for the host → subsite slug mapping (App.jsx uses
+// it for routing). The file is pure (no imports, window guards) so it can be
+// imported as is from Node.
 import { HOST_TO_SUBSITE_SLUG } from '../../src/utils/subsiteHost.js';
-// Helper pur (front + serveur) : extrait l'UUID d'un handle produit "<slug>-<uuid>".
+// Pure helper (front end + server): extracts the UUID from a "<slug>-<uuid>" product handle.
 import { idFromHandle } from '../../src/utils/shopHelpers.js';
 
 const SITE_NAME = 'Paléo-Énergétique';
-// Repli d'image quand ni le cartel ni le sous-site n'exposent de visuel propre.
+// Fallback image when neither the cartel nor the subsite has its own visual.
 const DEFAULT_IMAGE = '/photos/museum-banner.png';
 
 const escapeHtml = (s = '') => String(s)
@@ -37,8 +37,8 @@ const stripHtml = (s = '') => String(s).replace(/<[^>]*>/g, ' ').replace(/\s+/g,
 
 const truncate = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-// URL absolue d'image depuis les formats stockés (http…, /api/images/…,
-// images/…). cf. memory « legacy image paths ».
+// Absolute image URL from the stored formats (http…, /api/images/…,
+// images/…). See the legacy image_path note in DEPLOY.md.
 const absoluteImageUrl = (base, p) => {
   if (!p) return null;
   if (/^https?:\/\//i.test(p)) return p;
@@ -46,9 +46,9 @@ const absoluteImageUrl = (base, p) => {
   return base + '/api/images/' + p.replace(/^images\//, '');
 };
 
-// Premier bloc de contenu exploitable comme description (FR puis EN). On
-// privilégie un paragraphe (`text`) — plus descriptif qu'un titre — avant de se
-// rabattre sur une citation puis un titre.
+// First content block usable as a description (FR then EN). A paragraph
+// (`text`) is preferred — more descriptive than a heading — before falling
+// back to a quote, then a heading.
 const firstBlockText = (...blockLists) => {
   const all = blockLists.filter(Array.isArray).flat()
     .filter(b => b && typeof b === 'object' && b.content?.trim());
@@ -59,7 +59,7 @@ const firstBlockText = (...blockLists) => {
   return '';
 };
 
-// Première image des blocs de contenu (image directe ou 1re d'une galerie).
+// First image of the content blocks (direct image or first of a gallery).
 const firstBlockImage = (...blockLists) => {
   for (const blocks of blockLists) {
     if (!Array.isArray(blocks)) continue;
@@ -72,15 +72,15 @@ const firstBlockImage = (...blockLists) => {
   return null;
 };
 
-// Retire le <title> + les balises OG/Twitter/description par défaut de
-// index.html (sinon doublons → un crawler peut retenir l'image générique), puis
-// injecte celles fournies juste avant </head>. `name="author"` est conservé.
+// Removes the default <title> + OG/Twitter/description tags of index.html
+// (otherwise duplicates → a crawler may keep the generic image), then
+// injects the given ones right before </head>. `name="author"` is kept.
 const replaceHead = (html, tags) => html
   .replace(/<title>[\s\S]*?<\/title>/i, '')
   .replace(/\s*<meta\b[^>]*\b(?:property="og:[^"]*"|name="twitter:[^"]*"|name="description")[^>]*>/gi, '')
   .replace('</head>', `  ${tags.filter(Boolean).join('\n  ')}\n</head>`);
 
-// Balises d'un cartel (titre, description, image), signées par son sous-site.
+// Tags for a cartel (title, description, image), signed by its subsite.
 const cartelTags = (cartel, pageUrl, base) => {
   const siteName = escapeHtml(cartel.subsite_name || SITE_NAME);
   const title = escapeHtml(cartel.titre || cartel.titre_en || 'Cartel');
@@ -103,7 +103,7 @@ const cartelTags = (cartel, pageUrl, base) => {
   ];
 };
 
-// Balises d'un produit de la boutique (titre, description, visuel, type product).
+// Tags for a shop product (title, description, visual, product type).
 const shopItemTags = (item, pageUrl, base) => {
   const title = escapeHtml(item.title || 'Produit');
   const desc = escapeHtml(truncate(stripHtml(item.description || item.subtitle || ''))
@@ -126,8 +126,8 @@ const shopItemTags = (item, pageUrl, base) => {
   ];
 };
 
-// Balises d'un sous-site (nom, description, logo/visuel). Le nom du sous-site
-// prime sur celui du réseau : c'est LUI qui doit apparaître dans l'aperçu.
+// Tags for a subsite (name, description, logo/visual). The subsite's name
+// wins over the network's: IT is what must show in the preview.
 const subsiteTags = (subsite, pageUrl, base) => {
   const name = escapeHtml(subsite.name || SITE_NAME);
   const descRaw = firstBlockText(subsite.content_blocks, subsite.content_blocks_en)
@@ -155,8 +155,8 @@ const subsiteTags = (subsite, pageUrl, base) => {
   ];
 };
 
-// Slug du sous-site ciblé par la requête : le chemin /site/:slug/… prime (il
-// marche sur n'importe quel host), sinon on mappe le host dédié (paleo-h2o.org…).
+// Slug of the subsite targeted by the request: the /site/:slug/… path wins (it
+// works on any host), otherwise the dedicated host is mapped (paleo-h2o.org…).
 export const subsiteSlugForRequest = (req) => {
   const m = req.path.match(/^\/site\/([^/]+)(?:\/|$)/);
   if (m) return decodeURIComponent(m[1]);
@@ -164,38 +164,38 @@ export const subsiteSlugForRequest = (req) => {
 };
 
 /**
- * Renvoie index.html avec les balises OG/Twitter adaptées au contexte de la
- * requête. Repli silencieux sur le HTML d'origine si rien ne correspond ou en
- * cas d'erreur (le SPA pose alors ses balises par défaut côté client).
+ * Returns index.html with OG/Twitter tags matching the request context.
+ * Falls back silently to the original HTML when nothing matches or on
+ * error (the SPA then sets its default tags on the client).
  */
 export async function injectSocialMeta(html, req) {
   const base = `${req.protocol}://${req.get('host')}`;
   const pageUrl = base + req.originalUrl;
 
-  // 0) Page produit de la boutique (/boutique/<slug>-<uuid>) → infos du produit.
+  // 0) Shop product page (/boutique/<slug>-<uuid>) → product details.
   const shopMatch = req.path.match(/^\/boutique\/([^/]+)\/?$/);
   if (shopMatch) {
     const item = await ShopItemModel.findById(idFromHandle(shopMatch[1]));
     if (item && item.is_published) return replaceHead(html, shopItemTags(item, pageUrl, base));
-    // produit introuvable/masqué → on continue (défaut).
+    // product not found/hidden → carry on (default).
   }
 
-  // 1) Page détail d'un cartel → infos du cartel.
+  // 1) Cartel detail page → cartel details.
   const cartelMatch = req.path.match(/(?:^|\/)cartel\/([^/]+)\/?$/);
   if (cartelMatch) {
     const cartel = await CartelModel.findById(cartelMatch[1]);
     if (cartel) return replaceHead(html, cartelTags(cartel, pageUrl, base));
-    // cartel introuvable → on continue (sous-site ou défaut).
+    // cartel not found → carry on (subsite or default).
   }
 
-  // 2) Page d'un sous-site (host dédié ou /site/:slug/…) → identité du sous-site.
+  // 2) Subsite page (dedicated host or /site/:slug/…) → subsite identity.
   const slug = subsiteSlugForRequest(req);
   if (slug) {
     const subsite = await SubsiteModel.findMetaBySlug(slug);
-    // Sous-site réservé aux admins : rien ne doit fuiter dans les aperçus de partage.
+    // Admin-only subsite: nothing may leak into share previews.
     if (subsite && subsite.visibility !== 'admin') return replaceHead(html, subsiteTags(subsite, pageUrl, base));
   }
 
-  // 3) Défaut : balises de index.html (site principal Paléo-Énergétique).
+  // 3) Default: index.html tags (Paléo-Énergétique main site).
   return html;
 }
