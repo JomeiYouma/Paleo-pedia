@@ -95,7 +95,7 @@ export const ShopItemController = {
         payload: { title: item.title, category: item.category, variant, option, price, url, ip },
       });
       res.sendStatus(204);
-    } catch (e) {
+    } catch {
       // A tracking problem must never get in the way of a purchase: swallow it.
       res.sendStatus(204);
     }
